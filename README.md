@@ -12,6 +12,12 @@ GitHub catch-up fetches use HTTPS. Configure a Git HTTPS credential helper
 for private repositories. Stargate preserves existing Git remotes, including
 those created by earlier releases. Manual Git commands use your own settings.
 
+The menu helper imports the former Portal GitHub session from Keychain once.
+macOS may ask permission to read the old item. Peer sync runs independently
+of this prompt. The GitHub connection controls relay events and notifications.
+The relay never supplies Git passwords. Without APNs registration, the menu
+helper listens for live events even while the project window is closed.
+
 ## Build on macOS
 
 Use an Apple silicon Mac with macOS 26, Xcode 26 or newer, Rust with Cargo, Go 1.25 or newer,
@@ -98,4 +104,17 @@ interrupts its own stream helper and verifies shell reuse across reattachment.
 REX_REMOTE_HOSTS="build:/tmp:Linux,mac:/tmp:Darwin" \
 REX_REMOTE_HELPER="$PWD/.build/Stargate.app/Contents/Helpers/portal-rex-stream" \
   swift test --package-path Terminal --filter remoteRex
+```
+
+### Live GitHub fetch test
+
+Choose a repository with a main branch. The test creates a temporary checkout,
+uses an SSH-formatted origin, fetches through Stargate's HTTPS path and checks
+the resulting tracking ref against the GitHub API. The local commit and origin
+must stay unchanged. For private repositories, the CLI and Git each need access.
+
+```sh
+export STARGATE_TEST_GITHUB_REPO=mxcl/stargate
+export STARGATE_TEST_GITHUB_MAIN=$(gh api "repos/$STARGATE_TEST_GITHUB_REPO/commits/main" --jq .sha)
+swift test --filter liveGitHubHTTPSFetch
 ```
