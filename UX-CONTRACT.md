@@ -158,7 +158,7 @@
 
 - Project groups project switching, external open actions, and host-specific archiving.
 - View contains sidebar/history visibility, stable view choices (disabled when unavailable),
-  and staging navigation. Pause/Resume Sync lives in the Portal app menu.
+  and staging navigation. Pause/Resume Sync lives in the Stargate app menu.
 - Project and editor commands target the focused project window.
 - Terminal groups tab/session controls, navigation/history tools, then destructive
   session/history actions. Command-T creates a terminal tab; Command-Option-Shift-T

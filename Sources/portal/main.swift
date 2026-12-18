@@ -8,7 +8,7 @@ if let first = arguments.first, ["help", "--help", "-h"].contains(first) {
     print("""
     Usage: portal [REPOSITORY_PATH]
 
-    With no arguments, opens Portal.
+    With no arguments, opens Stargate.
     Pass a repository path (or a directory inside it) to select that project.
     Use `portal --sync-help` to list sync commands.
     """)
@@ -48,6 +48,6 @@ argv.withUnsafeBufferPointer { buffer in
 perror("portal")
 exit(1)
 #else
-FileHandle.standardError.write(Data("portal: The Portal app requires macOS. Use portald on this platform.\n".utf8))
+FileHandle.standardError.write(Data("portal: Stargate requires macOS. Use portald on this platform.\n".utf8))
 exit(1)
 #endif

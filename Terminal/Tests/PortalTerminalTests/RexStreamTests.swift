@@ -3,6 +3,41 @@ import Testing
 @testable import PortalTerminal
 
 struct RexStreamTests {
+    @Test @MainActor func embeddedProjectControls() {
+        #expect(TerminalViewController.referenceInsertionSelfTest())
+        #expect(TerminalViewController.paletteCommandPrefillSelfTest())
+        #expect(TerminalViewController.projectActivitySelfTest())
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["REX_PORTAL_INTEGRATION"] == "1"))
+    func attachToAgentWithoutShellSetup() async throws {
+        let id = "agent-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        try RexAgentSession.launch(id: id, directory: URL(fileURLWithPath: "/tmp"),
+                                   executable: URL(fileURLWithPath: "/bin/sh"),
+                                   environment: ["STARGATE_TEST": "agent-live"])
+        let target = try RexAgentSession.resolve(id)
+        defer { try? target.close() }
+        #expect(try !RexBinding.list().contains { $0.sessionID == target.id })
+        #expect(throws: RexError.self) { try PtySession.lookup(.local(target.id)) }
+        let app = try #require(ProcessInfo.processInfo.environment["REX_PORTAL_TEST_APP"])
+        let helper = URL(fileURLWithPath: app).appendingPathComponent("Contents/Helpers/portal-rex-stream")
+        let session = PtySession(sessionRef: .local(id), streamHelper: helper)
+        defer { session.stop() }
+        let log = Log()
+        session.onHistoryOutput = log.append
+        session.onOutput = log.append
+        try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+            session.start(shellPath: "/bin/false", create: false, workingDirectory: URL(fileURLWithPath: "/")) {
+                completion.resume(with: $0)
+            }
+        }
+        try await log.wait(for: "133;C;Y29kZXg=")
+        session.write("echo $STARGATE_TEST\r")
+        try await log.wait(for: "agent-live")
+        #expect(session.streamPID != nil)
+    }
+
     @Test func unknownBuildIsUnsupported() {
         #expect(!RexServer(rex_version: "1.0.1", api_revision: 31, commit: "different").supported)
         #expect(!RexServer(rex_version: "2", api_revision: 32, commit: "future").supported)

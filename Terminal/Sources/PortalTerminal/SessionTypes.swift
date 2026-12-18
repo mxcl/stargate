@@ -24,7 +24,7 @@ enum SessionLocation: Codable, Hashable, Sendable {
         if case .sshHost(let id) = self { return id }
         return nil
     }
-    
+
     private enum CodingKeys: String, CodingKey {
         case kind
         case hostID

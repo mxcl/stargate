@@ -34,6 +34,7 @@ struct PortalApp: App {
     var body: some Scene {
         Window("Stargate", id: "projects") {
             ProjectBrowserView(model: model)
+                .onAppear { appDelegate.workspace = model.terminals }
                 .focusedSceneValue(\.paletteModel, model)
                 .background(GlobalShortcutReceiver(model: model))
         }
@@ -63,6 +64,7 @@ struct PortalApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var workspace: TerminalWorkspace?
     private var visibilityTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -113,12 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    @objc private func newTerminalWindow() { TerminalApplication.open() }
+    @objc private func newTerminalWindow() { workspace?.newWindow() }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        let files = urls.filter(\.isFileURL)
-        guard !files.isEmpty else { return }
-        TerminalApplication.open(files)
+        for url in urls where url.isFileURL && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            workspace?.newWindow(directory: url)
+        }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
@@ -3110,17 +3112,6 @@ struct SettingsView: View {
                             alert.informativeText = "Reinstall Stargate and try again."
                             alert.runModal()
                             return
-                        }
-                    }
-                }
-                Section("Terminal") {
-                    Button("Become Default Terminal App") {
-                        Task { @MainActor in
-                            do {
-                                for type in [UTType.unixExecutable, UTType(importedAs: "com.apple.terminal.shell-script")] {
-                                    try await NSWorkspace.shared.setDefaultApplication(at: TerminalApplication.url, toOpen: type)
-                                }
-                            } catch { NSAlert(error: error).runModal() }
                         }
                     }
                 }

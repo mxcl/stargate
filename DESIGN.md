@@ -720,45 +720,16 @@ Output parsing and replay live in `TerminalOutputProcessor`; rendering does not
 implement transport or session ownership. Portal's phone/iCloud relay, launcher
 and updater are not included. The original Portal repository remains independent.
 
-`portal-sessiond` owns PTYs independently of the app. The app connects through
-`portal-session-bridge`, locally or through `/usr/bin/ssh -T`. Configured Portal
-hosts provide the SSH destination and project root. SSH uses existing config,
-agent and known-hosts entries, requires verified host keys and runs noninteractively.
-An unavailable connection retries with capped backoff. Reattachment joins the
-existing session and restores history, screen and input modes; it never resends
-input or silently creates a replacement shell. A confirmed shell exit ends retry.
-Closing a used tab or the app detaches; Exit Terminal Session explicitly terminates
-the shell. A host reboot or daemon exit ends its sessions.
+The local Rex daemon owns PTYs. Stargate records session and block IDs and
+streams terminal output over the local Rex data socket. The Swift control
+connection sends input and resizes. OSC 133 markers identify command boundaries.
+A private local journal preserves those markers across cold attachments. A fresh
+Rex screen snapshot alone cannot recover them. A local status file reconciles
+commands completed while detached. SSH commands have no local status file.
 
-macOS local sockets authenticate the peer's audit token with Security.framework,
-requiring the expected Developer ID team and bundle identifiers on both ends.
-Linux uses owner-only runtime storage and same-UID peer credentials. SSH authenticates
-the remote host and account, not the originating application's code signature;
-another process running as that account can invoke the signed bridge. These are
-local helper identity checks, not cross-host application attestation.
-
-Runtime and per-project catalog files use `Portal/Terminal` under Application
-Support (Linux: `$XDG_STATE_HOME/portal-terminal`). Each catalog has one
-controller writer. The terminal wire protocol negotiates versions 1 and 2 and
-rejects unsupported versions independently of the Git replication protocol.
-Mac attachments receive the complete retained transcript (up to 10,000 lines),
-because the Mac renderer replaces its transcript on replay and does not load older
-pages. Phone attachments retain the bounded initial page and backward paging.
-Terminal commands are explicit user actions; importing this module does not
-change background Git ref ownership or the replication contract.
-
-`scripts/install.sh` builds and signs the bundled Rust helpers and packages the
-pinned Fig completion specifications. Rust/Cargo is required in addition to Swift.
-On Linux, run `scripts/install-terminal-helpers.sh` in this checkout; it installs
-the pair under `~/.local/lib/portal/terminal`. macOS peers need the updated app.
-No helper is uploaded or installed automatically when a connection is opened.
-
-Validation: `swift test`, `cargo test --manifest-path TerminalHelpers/Cargo.toml`,
-`scripts/test-terminal-peer-authentication.sh /path/to/Stargate.app`, and
-`python3 scripts/test-terminal-sessions.py /path/to/Stargate.app` (or the Linux
-helper directory). The session check exercises detach, continued execution,
-history replay, reattach and exit against both wire versions.
-
+Remote project tabs run OpenSSH inside a local Rex PTY. They require existing
+host keys and noninteractive authentication. Reattachment validates the saved
+host ID. Agent runs have separate bindings and never appear in the shell picker.
 
 ## Backup inventory refresh
 
@@ -829,37 +800,12 @@ probe. Visible elapsed-time displays and failure retry deadlines remain timers.
 
 ### Application identity and standalone terminals
 
-The foreground bundle is `dev.mxcl.portal` (Portal), with
-`dev.mxcl.portal.menu-helper` as its login item. `Contents/Helpers/Portal.app`
-is a separate foreground app (`dev.mxcl.portal.terminal`) with the same icon and
-version. New Terminal Window launches that app; shell scripts, Unix executables,
-and folders are registered to it. Its session picker includes project sessions,
-including sessions attached in the project app. Only sessions already in the
-current terminal window are excluded.
-
-Installation registers both bundles with Launch Services. Settings also offers
-Install Portal to copy the self-contained embedded app into Applications
-for Spotlight discovery. The copied app shares the existing terminal runtime and
-session catalogs. Application Support, engine IPC, GitHub credential keys, CLI
-names, and wire protocols retain their existing names to preserve state and peer
-compatibility. Terminal helper authentication accepts both Portal foreground app
-identities and existing Portal clients from the same Developer ID team.
-
-CLI executables are `portal` and `portald`; the terminal helpers are
-`portal-sessiond` and `portal-session-bridge`. Old CLI paths are executable
-forwarders that immediately exec the renamed binaries, preserving configured SSH
-peers without running an old process. Deployments preserve both legacy and renamed
-session daemons and their live sessions. The bridge retains the signing identifier
-`dev.mxcl.git-sync.session-bridge` so pre-rename daemons still authenticate it.
-Persistent state directories and environment keys retain their
-existing names. The menu helper and both foreground apps bundle the original
-Portal `session-icon.png`; the menu icon dims when paused and retains its unread badge.
-
-Portal migrates legacy Application Support, cache, and CLI state directories by
-renaming them in place and retaining forwarding symlinks for saved paths and older
-peers. Existing Portal state causes installation to fail rather than merge stores.
-Source epochs, ordering metadata, and session histories are retained unchanged.
-GitHub credentials use the Keychain service `dev.mxcl.portal.github`.
+Stargate uses `dev.mxcl.stargate` and its login item uses
+`dev.mxcl.stargate.menu-helper`. GitHub credentials use
+`dev.mxcl.stargate.github`. The shared Swift package in Terminal owns both
+embedded and standalone terminal windows. Stargate keeps its terminal files
+under Application Support/Stargate, separate from Portal's RexPortal directory.
+The sync engine and CLI keep the existing peer protocol and storage paths.
 
 ### Backup progress reporting
 
@@ -905,9 +851,8 @@ latest outcome for each opening and returns the 100 most recent jobs.
 The project window keeps the project list, history, host terminal or diff,
 Agent and GitHub columns side by side. GitHub shows the relay counts per remote.
 Each claimed opening has a dedicated session on its assigned Mac. The helper
-starts that session through the signed bridge, without requiring an open Hub.
+starts that session through Rex, without requiring an open Hub.
 Codex runs with structured output and the terminal resumes the exact final
 review thread interactively. The automated decision alone goes to the GitHub
-broker. Follow-up messages stay in Codex. A connected Hub joins locally or
-over the configured SSH host. Closing the view detaches it without killing
+broker. Follow-up messages stay in Codex. The job can be viewed in Stargate on its assigned Mac. Closing the view detaches it without killing
 the session. A missing session never creates a replacement shell.
