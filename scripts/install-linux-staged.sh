@@ -36,7 +36,7 @@ fi
 mv "$staged_binary" "$target_binary"
 "$target_binary" help >/dev/null
 
-# Keep old SSH command paths functional without running an old executable.
+# Keep legacy CLI paths functional without running an old executable.
 for alias in git-sync gitinuumd; do
   cat > "$HOME/.local/bin/$alias" <<'SH'
 #!/bin/sh

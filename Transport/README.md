@@ -1,9 +1,8 @@
 # Direct Stargate connections
 
 One client opens connections to the other hosts. Each replication stream carries
-Git updates in both directions. Only receivers need a listener. Neither Rex nor
-an SSH tunnel participates. This setting leaves Git remotes and manual Git
-commands alone.
+Git updates in both directions. Only receivers need a listener. Replication runs independently of Rex.
+Stargate leaves Git remotes and manual Git commands alone.
 
 Build with `go build -trimpath -o stargate-link .` in this directory. For Linux
 arm64 set `CGO_ENABLED=0 GOOS=linux GOARCH=arm64` when building. The macOS app
@@ -50,11 +49,11 @@ State is an optional server-side override for isolated deployments.
    Restart after editing enrollment. Test with
    `stargate-link connect ALIAS inspect --root ROOT`. A backup receiver accepts
    one live replication session at a time.
-5. Stop the local menu helper before editing config-v2.json. Back it up, then
-   set `"transport":"tailscale"` on each enrolled hosts entry. Restart and
-   check acknowledgment logs for each connection, including backups. Never run
-   two connections against the same state file. To roll back, stop the helper,
-   set `"transport":"ssh"` and restart. Older entries without transport use SSH.
+5. Add the enrolled alias and the exact root in Stargate. Existing aliases
+   use the same direct connection automatically. Legacy transport and executable
+   fields are ignored. Unenrolled peers fail closed. Check acknowledgments for
+   each connection, including backups. Never run two connections against the
+   same state file.
 
 Both endpoints verify the actual TCP peer address with Tailscale WhoIs and
 require the enrolled owner, stable ID, IP and pinned TLS certificate. The
@@ -64,4 +63,4 @@ configured root, including writes and restores, plus backup operations if
 enabled. Requests select allowlisted portald operations and arguments, with no
 remote shell. Link protocol stargate/1 carries stdin, stdout, stderr, EOF and
 exit status separately. The existing portald version checks and state ownership
-still apply. Authentication failures never trigger an automatic SSH retry.
+still apply. Authentication failures never trigger a fallback to another transport.

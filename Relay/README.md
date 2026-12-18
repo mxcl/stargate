@@ -32,7 +32,7 @@ Create a separate **OAuth App**, also with callback
 user's inbox; GitHub App tokens cannot do that. Connection uses both authorizations
 and checks they belong to the same GitHub user. GitHub App user access limits
 which repositories each device can register; installation tokens read counts.
-Git fetch continues to use each Mac's existing SSH/HTTPS Git credentials.
+GitHub fetches use each Mac's HTTPS Git credentials.
 
 ## Run
 

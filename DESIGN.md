@@ -210,31 +210,24 @@ replacement could restrict online commands. It still could not make disconnected
 multi-writer branches converge without choosing an ownership or conflict policy
 for the user.
 
-## Managed Git remotes
+## Peer refs
 
-After a peer identifies itself, Portal adds it to each enabled local project
-using its configured display name in lowercase kebab case (or its machine name
-when unnamed), with URL
-`<ssh-target>:<remote-root>/<project>`. The remote's
-fetch mappings reuse the namespaces already owned by that peer; changing the
-display name does not move refs or change protocol identity:
+Stargate publishes peer refs directly. It leaves repository remote URLs and
+fetch mappings untouched. Changing a display name preserves protocol identity
+and the existing namespaces.
 
 | Source | Destination |
 | --- | --- |
 | `refs/heads/*` | `refs/remotes/<lowercase-kebab-machine>/*` |
 | `refs/tags/*` | `refs/sync/<machine>/tags/*` |
 
-Automatic tag following is disabled and pruning is enabled. Stash remains a
-background-only ref because ordinary Git fetch fails when an exact optional
-source ref is absent. Configuration is repaired on reconnect; disabling or
-removing a host leaves its remote in place. A user's `git push <remote>`
-is an explicit Git operation and is outside the background replication contract.
+Manual Git operations are outside the background replication contract.
 
 ## Architecture
 
 Each `portald run` owns one source parent and one long-lived
 transport child running `portald daemon --stdio` on the peer. Enrolled hosts
-use [stargate-link](Transport/README.md) over Tailscale. Other hosts use SSH. Both endpoints run the
+use [stargate-link](Transport/README.md) over Tailscale. Unenrolled aliases fail closed. Both endpoints run the
 same session engine, so repository discovery and ref transfer are symmetric on
 that single full-duplex stream. The embedded menu helper starts one such process
 per host that has at least one enabled project. macOS uses FSEvents and Linux uses
@@ -579,10 +572,9 @@ process to own a state file.
   including when checkout syncing is enabled.
 - **Deletion:** the prior tip remains reachable in the expiry namespace for 30
   days, then ordinary Git GC may reclaim it.
-- **SSH command execution:** configuration chooses the SSH target and remote
-  executable. Replication data is framed on stdin. Administrative and read-only
-  commands accept validated child names and object IDs as individually shell-quoted
-  arguments.
+- **Peer operations** use the authenticated link. The receiving host selects
+  its executable and root. The link validates operations and passes arguments
+  as an array directly to portald.
 - **Opt-in checkout syncing:** a peer can fast-forward the current local branch
   only while both checkouts are clean and the local tip is an ancestor of the
   peer tip. Dirty state, divergent committed work, branch changes, and
@@ -728,12 +720,12 @@ A private local journal preserves those markers across cold attachments. A fresh
 Rex screen snapshot alone cannot recover them. A local status file reconciles
 commands completed while detached. Remote commands have no local status file.
 
-For remote projects the SSH alias selects a case-insensitive Rex label.
+For remote projects the peer alias selects a case-insensitive Rex label.
 Only direct tailnet endpoints are eligible. Stargate pins the endpoint and
 Rex host UUID to each binding. It scopes control, streaming, inventory and
 cleanup to that daemon. A missing host or an incompatible identity fails
 the attachment without sending commands elsewhere. The catalog retains its
-old sshHost key for compatibility. The terminal uses the existing project
+original remote location key for compatibility. The terminal uses the existing project
 observer for Git information. The sync transport is independent of Rex.
 
 ## Backup inventory refresh
@@ -765,14 +757,14 @@ also requires unread state; history IDs remain available for deduplication.
 ### Project-window invalidation
 
 The helper observes project roots through a persistent `watch-projects` subprocess,
-locally and over a persistent SSH connection for each configured host. The stream
+locally and over a persistent Tailscale connection for each configured host. The stream
 uses bounded length-prefixed `ProjectChange` messages and its own version (3),
 which both ends reject when incompatible. It invalidates read-only UI data and
 does not change Git replication, ref ownership, or snapshot atomicity.
 
 The client renews a 90-second server lease with a single stdin byte every 30
-seconds over its existing SSH stream. EOF or an expired lease exits the watcher
-and releases its filesystem watches, even if a dead SSH transport leaves stdin
+seconds over its existing link. EOF or an expired lease exits the watcher
+and releases its filesystem watches, even if a failed connection leaves stdin
 open remotely. These liveness renewals do not read Git or open connections.
 Watcher failures are returned in a framed error message rather than discarded
 stderr, so the helper can show the actual failure.
@@ -790,9 +782,9 @@ show an error requiring an update rather than silently reverting to polling.
 Linux watch exhaustion/overflow fails the stream instead of losing updates.
 
 Engine control version 10 carries these observations with per-project revisions.
-The helper no longer opens an SSH inspection for each event, and staging rows use
-pushed snapshots instead of separate SSH reads. Only changes to the selected
-project refresh its remote content/diff; those on-demand reads still use SSH.
+The helper no longer opens a remote inspection for each event, and staging rows use
+pushed snapshots instead of separate remote reads. Only changes to the selected
+project refresh its remote content/diff; those on-demand reads use the same transport.
 Revisions are connection-local invalidations, not persistent ordering state. The
 app compares snapshot fields before publication; helper notifications are coalesced
 and log-only changes do not invalidate the project window. Ref ownership,

@@ -8,6 +8,10 @@ The peer sync engine exchanges Git objects and snapshots of refs. Each checkout
 keeps its own branches, index and working tree. Read [the sync contract](DESIGN.md)
 before enabling sync or configuring retention and cleanup.
 
+GitHub catch-up fetches use HTTPS. Configure a Git HTTPS credential helper
+for private repositories. Stargate preserves existing Git remotes, including
+those created by earlier releases. Manual Git commands use your own settings.
+
 ## Build on macOS
 
 Use an Apple silicon Mac with macOS 26, Xcode 26 or newer, Rust with Cargo, Go 1.25 or newer,
@@ -56,17 +60,16 @@ Stargate for those shells. Command history and output are stored locally.
 ### Remote project shells
 
 Install the matching Rex server on each peer. In Rex, add a direct Tailscale
-endpoint with a label matching the Stargate SSH alias (case insensitive).
+endpoint with a label matching the Stargate peer alias (case insensitive).
 Use the Rex node's HTTPS name ending in .ts.net or its owner-only Tailscale
 IPv4 listener, for example `http://100.64.0.10:7297`. Check with
 `rex hosts check`. No remote Portal helper is required.
 
 New tabs run on the remote Rex daemon. Stargate checks the API build, host
 identity and Tailscale authentication, and saves the endpoint with each tab.
-If the endpoint or machine changes, open a new tab. Legacy SSH tabs remain
-with local Rex and cannot be converted in place. Git replication, backups
-and project observation use [direct Tailscale connections](Transport/README.md)
-for enrolled peers. Legacy configurations use SSH. Agent panes open on the job's Mac.
+If the endpoint or machine changes, open a new tab. Git replication, backups
+and project observation require [direct Tailscale enrollment](Transport/README.md).
+The remote shell uses its own editor commands. Agent panes open on the job's Mac.
 
 Stargate uses Rex for remote file suggestions and the project observer for
 Git status. Remote command recall is stored locally per host. Remote PATH

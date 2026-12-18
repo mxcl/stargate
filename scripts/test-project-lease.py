@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep stdin open to reproduce an SSH half-open; only the live client renews."""
+"""Keep stdin open to reproduce a half-open connection; only the live client renews."""
 import json
 import os
 from pathlib import Path

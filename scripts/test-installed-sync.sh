@@ -17,6 +17,7 @@ for side in alpha beta; do
   git -C "$repo" add file
   git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm "$side"
   git -C "$repo" rev-parse HEAD > "$root/$side.head"
+  cp "$repo/.git/config" "$root/$side.config"
   echo dirty >> "$repo/file"
 done
 sync_peer() {
@@ -26,6 +27,7 @@ sync_peer() {
   test "$(git -C "$repo" rev-parse "refs/remotes/$1/main")" = "$(cat "$root/$1.head")"
   test "$(git -C "$repo" show "refs/remotes/$1/main:file")" = "$1"
   test "$(git -C "$repo" rev-parse HEAD)" = "$(cat "$root/$2.head")"
+  cmp "$root/$2.config" "$repo/.git/config"
   test "$(git -C "$repo" status --porcelain)" = ' M file'
   test "$(tail -1 "$repo/file")" = dirty
 }
