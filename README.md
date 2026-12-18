@@ -33,6 +33,17 @@ before running this build. They use the same sync configuration and engine
 socket. Legacy terminal sessions stay with the old daemon. Stargate starts
 a separate terminal catalog in ~/Library/Application Support/Stargate.
 
+## Notarize a local release
+
+With the project Developer ID identity and IrnBru configured, review the
+Stargate-specific script once with `bru bless "$PWD/scripts/build-notarize-app.sh"`.
+Run `scripts/notarize.sh` to rebuild, submit to Apple, staple the ticket and
+verify Gatekeeper acceptance. The result stays in .build until installed.
+
+After installation, run `scripts/test-installed-sync.sh` to exercise the
+installed portald in both directions using disposable repositories. Check the
+menu helper separately for live connections to configured peers.
+
 ## Terminals
 
 [Terminal](Terminal) contains the Swift package, renderer, Rust stream and
