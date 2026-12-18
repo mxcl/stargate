@@ -10,7 +10,7 @@ before enabling sync or configuring retention and cleanup.
 
 ## Build on macOS
 
-Use an Apple silicon Mac with macOS 26, Xcode 26 or newer, Rust with Cargo,
+Use an Apple silicon Mac with macOS 26, Xcode 26 or newer, Rust with Cargo, Go 1.25 or newer,
 and Python 3. Install Rex in /Applications and open it once. The terminal checks
 for Rex 1.0.1, API 31, build fd6318a2. Its streaming protocol is version-specific.
 
@@ -65,7 +65,8 @@ New tabs run on the remote Rex daemon. Stargate checks the API build, host
 identity and Tailscale authentication, and saves the endpoint with each tab.
 If the endpoint or machine changes, open a new tab. Legacy SSH tabs remain
 with local Rex and cannot be converted in place. Git replication, backups
-and project observation still use SSH. Agent panes open on the job's Mac.
+and project observation use [direct Tailscale connections](Transport/README.md)
+for enrolled peers. Legacy configurations use SSH. Agent panes open on the job's Mac.
 
 Stargate uses Rex for remote file suggestions and the project observer for
 Git status. Remote command recall is stored locally per host. Remote PATH

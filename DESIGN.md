@@ -233,7 +233,8 @@ is an explicit Git operation and is outside the background replication contract.
 ## Architecture
 
 Each `portald run` owns one source parent and one long-lived
-`ssh -T <peer> portald daemon --stdio …` child process. Both endpoints run the
+transport child running `portald daemon --stdio` on the peer. Enrolled hosts
+use [stargate-link](Transport/README.md) over Tailscale. Other hosts use SSH. Both endpoints run the
 same session engine, so repository discovery and ref transfer are symmetric on
 that single full-duplex stream. The embedded menu helper starts one such process
 per host that has at least one enabled project. macOS uses FSEvents and Linux uses
@@ -262,7 +263,7 @@ message creates a missing enabled peer project with `git init <root>/<name>`,
 producing only `.git` and no checkout. Names containing path separators, `.` or
 `..` are rejected.
 
-The menu helper stores one local root, a table of inspected SSH hosts, and a
+The menu helper stores one local root, a table of inspected hosts, and a
 folder selection matrix. Adding a host first runs its installed helper's `inspect`
 command; an unreachable host, missing helper, invalid response, or incompatible
 protocol is rejected before configuration changes. Inspection prepopulates the
@@ -279,7 +280,7 @@ Only the user's checkout action promotes a peer branch into a local branch.
 An optional backup selects one inspected host. The receiving host separately
 chooses a parent folder, distinct from its normal root, through Stargate.app.
 The menu helper owns an owner-only Unix socket and a receive-only session rooted at that
-user-selected folder. The SSH-launched helper only relays the framed byte stream
+user-selected folder. The remote helper only relays the framed byte stream
 to that socket, so macOS attributes destination access to Stargate.app rather
 than Remote Login. No network listener or additional credential is introduced.
 The endpoint accepts catalogs, objects, and ref snapshots but never advertises
@@ -309,14 +310,14 @@ per-ref atomicity and eventual consistency are unchanged.
 
 
 Archive inventory and metadata mutations are available to configured source Macs
-through SSH and a second owner-only app socket. Unarchive is an explicit promotion
+through the peer transport and a second owner-only app socket. Unarchive is an explicit promotion
 action targeting the selected computer. Archive controls are also available in
 host tabs. Project → Archive… offers a host checklist for existing checkouts and
 mirrors, independent of the selected tab. Selected hosts are archived sequentially
 using the existing placement operation; a failure stops the remaining operations.
 The receiver exports a Git bundle for the selected snapshot; a local
 restore uses the initiating Mac's project root, while a remote restore relays the
-bundle over SSH to `portald restore-project` under the selected host's configured
+bundle over the peer connection to `portald restore-project` under the selected host's configured
 project root. Engine-control v11 carries the destination host ID. The remote
 restore stream has a bounded, versioned v1 header followed by the bundle bytes;
 incompatible versions and incomplete transfers are rejected. Temporary transfer
@@ -419,9 +420,9 @@ A receive-only endpoint sends an empty catalog, persists each incoming complete
 catalog, answers it with inventories, and applies updates normally. It has no
 filesystem watcher or outbound update path.
 
-EOF or SSH failure tears down the session. `run` reconnects and repeats the
+EOF or transport failure tears down the session. `run` reconnects and repeats the
 idempotent inventory exchange; no separate resume protocol is necessary. Before
-each backup connection, the SSH helper checks the receiving app's local socket,
+each backup connection, the remote helper checks the receiving app's local socket,
 so a stopped app or unavailable destination fails once instead of reconnecting
 indefinitely.
 
@@ -591,7 +592,7 @@ process to own a state file.
   Support directory with mode `0600`. The app supplies the configured root;
   control requests contain validated repository and snapshot identities, never
   paths or destination refs. Exported bundles stream through the authenticated
-  SSH session.
+  peer session.
 
 The default invariant is structural: background code has no function that writes
 a working tree, index, `HEAD`, local branch, local tag, stash, caller-selected
@@ -602,7 +603,7 @@ branch, switch branches, merge divergent history, or overwrite local changes.
 ## Implementation plan
 
 1. Git subprocess boundary, discovery, ref mapping, state, and tests.
-2. Framed full-duplex session and persistent SSH reconnection.
+2. Framed full-duplex session and persistent reconnection.
 3. Native FSEvents/inotify trigger.
 4. SwiftUI controller, launch agent, and app installer.
 
