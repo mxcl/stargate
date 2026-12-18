@@ -57,7 +57,9 @@ done
 
 
 identity=${STARGATE_SIGNING_IDENTITY:--}
-sign() { codesign --force --sign "$identity" --options runtime "$@"; }
+timestamp=--timestamp=none
+if [[ "$identity" == "Developer ID Application: "* ]]; then timestamp=--timestamp; fi
+sign() { codesign --force --sign "$identity" --options runtime "$timestamp" "$@"; }
 for binary in "$app/Contents/Helpers/"* "$app/Contents/Resources/"{portal,portald}; do
   sign "$binary"
 done
