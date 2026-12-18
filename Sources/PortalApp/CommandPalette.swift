@@ -49,7 +49,7 @@ final class PaletteSearch: ObservableObject {
     @Published private(set) var isLoading = false
     private var task: Task<Void, Never>?
     private var generation = UUID()
-    // Git/SSH are blocking APIs. Bound them across query generations as well as sources.
+    // Git and remote queries are blocking APIs. Bound them across query generations as well as sources.
     private nonisolated static let queue: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 4

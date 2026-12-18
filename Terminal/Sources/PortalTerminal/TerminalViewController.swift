@@ -204,11 +204,11 @@ private final class SessionPickerView: NSView {
         let stack = NSStackView(frame: picker.bounds)
         let header = NSView(frame: picker.bounds)
         let button = SessionHeaderAddButton(
-            sessionRef: SessionRef(location: .sshHost("test"), sessionID: "first"),
+            sessionRef: SessionRef(location: .remoteHost("test"), sessionID: "first"),
             hostName: "test"
         )
         let replacement = SessionHeaderAddButton(
-            sessionRef: SessionRef(location: .sshHost("test"), sessionID: "second"),
+            sessionRef: SessionRef(location: .remoteHost("test"), sessionID: "second"),
             hostName: "test"
         )
         button.frame = NSRect(x: 10, y: 10, width: 20, height: 20)
@@ -4140,7 +4140,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         assert(GitTreeCanvas.hashSelectionSelfTest())
         assert(gitTreeContent(nil, location: .local) == .message("Not a Git repository"))
         assert(gitTreeContent([], location: .local) == .message("No commits yet"))
-        assert(gitTreeContent(nil, location: .sshHost("mac")) == .message("Git tree is unavailable for remote tabs"))
+        assert(gitTreeContent(nil, location: .remoteHost("mac")) == .message("Git tree is unavailable for remote tabs"))
         let shellEnvironment = inheritedShellEnvironment([
             "PAGER": "cat",
             "GIT_PAGER": "cat",
@@ -4644,7 +4644,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         controller.createTab(activates: false, persists: false)
         guard let fresh = controller.tabs.last else { return [] }
         var statuses = [fresh.statusLabel.stringValue]
-        let ref = SessionRef(location: .sshHost(hostID), sessionID: UUID().uuidString)
+        let ref = SessionRef(location: .remoteHost(hostID), sessionID: UUID().uuidString)
         controller.createTab(from: StoredTab(sessionRef: ref, sessionID: ref.sessionID,
             title: "Saved", cwd: directory.path, commandCount: 1), activates: false, persists: false)
         guard let restored = controller.tabs.last else { return [] }
@@ -4837,7 +4837,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
     var windowDirectory: URL { activeTab.map { URL(fileURLWithPath: $0.currentCwd) } ?? initialDirectory }
     var windowHostID: String? {
         guard let location = activeTab?.sessionRef.location else { return initialHostID }
-        if case .sshHost(let id) = location { return id }
+        if case .remoteHost(let id) = location { return id }
         return nil
     }
     var windowHosts: [TerminalHost] { sessionHosts }
@@ -5731,7 +5731,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
     ) {
         guard !standalone || tabs.isEmpty else { return }
         let isExistingSession = sessionRef != nil
-        let sessionRef = sessionRef ?? SessionRef(location: initialHostID.map(SessionLocation.sshHost) ?? .local,
+        let sessionRef = sessionRef ?? SessionRef(location: initialHostID.map(SessionLocation.remoteHost) ?? .local,
                                                  sessionID: UUID().uuidString)
         let directoryURL = (workingDirectory ?? initialDirectory).standardizedFileURL
         let directoryPath = directoryURL.path
@@ -5782,7 +5782,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         sessionPickerModelsByTab[tab.id]?.invalidate()
         sessionPickerModelsByTab[tab.id] = model
         let initial = localSessionCandidates(excluding: tab).filter {
-            if case .sshHost = $0.sessionRef.location { return false }
+            if case .remoteHost = $0.sessionRef.location { return false }
             return true
         }
         let excluded = sessionPickerExclusions
@@ -5802,8 +5802,8 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
                 }
             },
             remoteLoaders: Dictionary(uniqueKeysWithValues: sessionHosts.map { host in
-                (SessionLocation.sshHost(host.id), { @Sendable in
-                    await Self.sshSessionCandidates(host: host)
+                (SessionLocation.remoteHost(host.id), { @Sendable in
+                    await Self.remoteSessionCandidates(host: host)
                 })
             }),
             isAvailable: { [weak self] sessionRef in
@@ -6017,11 +6017,11 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         }
     }
 
-    private static func sshSessionCandidates(host: TerminalHost) async -> [SessionPickerCandidate]? {
+    private static func remoteSessionCandidates(host: TerminalHost) async -> [SessionPickerCandidate]? {
         await Task.detached(priority: .utility) {
             var candidates: [SessionPickerCandidate] = []
             do {
-                let location = SessionLocation.sshHost(host.id)
+                let location = SessionLocation.remoteHost(host.id)
                 guard let sessions = try? PtySession.listSessions(location: location) else { return nil }
                 candidates.append(SessionPickerCandidate(
                     sessionRef: SessionRef(location: location, sessionID: "new", hostName: host.name),
@@ -6048,7 +6048,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         switch sessionRef.location {
         case .local:
             return nil
-        case .sshHost(let hostID):
+        case .remoteHost(let hostID):
             guard let host = PtySession.configuredHost(hostID)
             else { return nil }
             return host.peer.isEmpty ? host.name : host.peer
@@ -6588,7 +6588,6 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
             export LC_TERMINAL=Portal
             export LC_TERMINAL_VERSION=\(shellQuote(appVersion))
             export __CFBundleIdentifier=\(shellQuote(bundleIdentifier))
-            \(isRemoteSession ? Self.remoteCodeFunctionScript : "")
             cd \(shellQuote(workingDirectory.path))
             \(PortalCommandEnvelope.inputSetupScript)
             PROMPT=''
@@ -6667,7 +6666,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         switch tab.sessionRef.location {
         case .local:
             environment = ProcessInfo.processInfo.environment
-        case .sshHost:
+        case .remoteHost:
             environment = [:]
         }
         environment["PWD"] = tab.currentCwd
@@ -7305,10 +7304,6 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
                 refreshGitTreeIfVisible(for: tab)
             }
             persistSessionState()
-        case .openRemoteCode(let payload):
-            if !isReplay {
-                openRemoteCode(payload: payload, in: tab)
-            }
         case .commandFinished(let status):
             let wasAtBottom = tab.isScrolledToBottom
             tab.mouseTrackingMode = nil
@@ -7369,87 +7364,6 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
                 location: location
             )
         }
-    }
-
-    static var remoteCodeFunctionScript: String {
-        """
-        code() {
-          if [ "$#" -eq 0 ]; then
-            printf 'usage: code PATH\\n' >&2
-            return 2
-          fi
-          local __portal_target="$1" __portal_kind __portal_dir __portal_name __portal_abs
-          if [ -d "$__portal_target" ]; then
-            __portal_kind=folder
-            __portal_abs="$(cd "$__portal_target" 2>/dev/null && pwd -P)" || return 1
-          else
-            __portal_kind=file
-            case "$__portal_target" in
-              */*) __portal_dir="${__portal_target%/*}"; __portal_name="${__portal_target##*/}" ;;
-              *) __portal_dir=.; __portal_name="$__portal_target" ;;
-            esac
-            [ -n "$__portal_dir" ] || __portal_dir=/
-            __portal_abs="$(cd "$__portal_dir" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$__portal_name")" || return 1
-          fi
-          printf '\\033]133;O;%s;%s\\a' "$__portal_kind" "$(printf '%s' "$__portal_abs" | base64 | tr -d '\\n')"
-        }
-        """
-    }
-
-    private func openRemoteCode(payload: String, in tab: TerminalTab) {
-        let parts = payload.split(separator: ";", maxSplits: 1).map(String.init)
-        guard parts.count == 2,
-              let remotePath = decodeBase64(parts[1]).map(cleanRemoteCodePath),
-              let host = sshHost(for: tab.sessionRef.location),
-              let uri = vscodeRemoteURI(kind: parts[0], host: host, path: remotePath)
-        else {
-            return
-        }
-
-        let process = Process()
-        let codePath = codeExecutablePath()
-        process.executableURL = URL(fileURLWithPath: codePath)
-        let arguments = [parts[0] == "file" ? "--file-uri" : "--folder-uri", uri]
-        process.arguments = codePath == "/usr/bin/env" ? ["code"] + arguments : arguments
-        try? process.run()
-    }
-
-    private func cleanRemoteCodePath(_ path: String) -> String {
-        var path = path
-        while path.hasPrefix("\u{1B}]133;"),
-              let end = path.firstIndex(of: "\u{7}") {
-            path.removeSubrange(...end)
-        }
-        return path
-    }
-
-    private func sshHost(for location: SessionLocation) -> TerminalHost? {
-        guard case .sshHost(let hostID) = location else { return nil }
-        return PtySession.configuredHost(hostID)
-    }
-
-    private func vscodeRemoteURI(kind: String, host: TerminalHost, path: String) -> String? {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "%?#")
-        guard kind == "file" || kind == "folder",
-              let encodedPath = path.addingPercentEncoding(withAllowedCharacters: allowed)
-        else {
-            return nil
-        }
-        let absolutePath = encodedPath.hasPrefix("/") ? encodedPath : "/" + encodedPath
-        let hostname = host.peer.isEmpty ? host.name : host.peer
-        return "vscode-remote://ssh-remote+\(hostname)\(absolutePath)"
-    }
-
-    private func codeExecutablePath() -> String {
-        for path in [
-            "/usr/local/bin/code",
-            "/opt/homebrew/bin/code",
-            "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
-        ] where FileManager.default.isExecutableFile(atPath: path) {
-            return path
-        }
-        return "/usr/bin/env"
     }
 
     private func usesPagerScreenRendering(for command: String) -> Bool {
@@ -8194,13 +8108,6 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
 
     private func scrollToBottomNow(_ tab: TerminalTab) {
         tab.scrollToBottom()
-    }
-
-    private func decodeBase64(_ value: String) -> String? {
-        guard let data = Data(base64Encoded: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .newlines)
     }
 
     private func shellQuote(_ value: String) -> String {

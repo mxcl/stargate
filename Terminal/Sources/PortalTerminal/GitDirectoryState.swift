@@ -63,7 +63,7 @@ final class GitDirectoryStateProvider {
         switch location {
         case .local:
             return summary(forDirectory: url, forceRefresh: forceRefresh)
-        case .sshHost(let hostID):
+        case .remoteHost(let hostID):
             return Self.remoteLock.withLock {
                 let projects = Self.remoteProjects[hostID] ?? [:]
                 var path = url.path

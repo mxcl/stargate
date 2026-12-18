@@ -134,7 +134,7 @@ final class ProjectChangeWatcher {
 }
 
 extension Runner {
-    /// SSH can leave a server process alive after a network loss. Requiring input
+    /// A lost connection can leave a server process alive after a network loss. Requiring input
     /// renewals bounds that process's lifetime without polling repositories.
     public static func watchProjectClient(input: FileHandle = .standardInput) {
         DispatchQueue.global().async {
@@ -222,7 +222,7 @@ extension Runner {
         try configuration.validate()
         let process = Process()
         try configurePeer(process, configuration, arguments: ["watch-projects", "--root", configuration.remoteRoot,
-            "--watch-version", String(ProjectChange.currentVersion)], watching: true)
+            "--watch-version", String(ProjectChange.currentVersion)])
         return process
     }
 }

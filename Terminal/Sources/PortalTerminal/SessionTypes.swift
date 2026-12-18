@@ -4,10 +4,10 @@ import Foundation
 enum SessionLocation: Codable, Hashable, Sendable {
     case local
     // Keep the catalog key stable across the SSH to Rex migration.
-    case sshHost(String)
+    case remoteHost(String)
 
     var rexHostID: String? {
-        if case .sshHost(let id) = self { return id }
+        if case .remoteHost(let id) = self { return id }
         return nil
     }
 
@@ -18,7 +18,7 @@ enum SessionLocation: Codable, Hashable, Sendable {
 
     private enum Kind: String, Codable {
         case local
-        case ssh
+        case remote = "ssh" // Persisted catalog discriminator.
     }
 
     init(from decoder: Decoder) throws {
@@ -26,8 +26,8 @@ enum SessionLocation: Codable, Hashable, Sendable {
         switch try container.decode(Kind.self, forKey: .kind) {
         case .local:
             self = .local
-        case .ssh:
-            self = .sshHost(try container.decode(String.self, forKey: .hostID))
+        case .remote:
+            self = .remoteHost(try container.decode(String.self, forKey: .hostID))
         }
     }
 
@@ -36,8 +36,8 @@ enum SessionLocation: Codable, Hashable, Sendable {
         switch self {
         case .local:
             try container.encode(Kind.local, forKey: .kind)
-        case .sshHost(let hostID):
-            try container.encode(Kind.ssh, forKey: .kind)
+        case .remoteHost(let hostID):
+            try container.encode(Kind.remote, forKey: .kind)
             try container.encode(hostID, forKey: .hostID)
         }
     }

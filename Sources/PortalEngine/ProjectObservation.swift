@@ -27,7 +27,7 @@ final class ProjectObservation {
                     self.process = process
                     self.input = input.fileHandleForWriting
                     // Renew the remote lease on the existing pipe, with no Git
-                    // reads or additional SSH sessions.
+                    // reads or additional connections.
                     let heartbeat = Task {
                         while !Task.isCancelled {
                             try input.fileHandleForWriting.write(contentsOf: Data([0]))

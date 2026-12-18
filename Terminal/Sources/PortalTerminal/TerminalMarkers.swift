@@ -38,7 +38,6 @@ struct PortalMarker: Equatable, Sendable {
         case shellReady(cwd: String?)
         case commandStarted(command: String)
         case cwdChanged(String?)
-        case openRemoteCode(payload: String)
         case commandFinished(status: Int32)
         case unknown(code: String, payload: String)
     }
@@ -58,8 +57,6 @@ struct PortalMarker: Equatable, Sendable {
             kind = .commandStarted(command: Self.decode(payload) ?? "")
         case "P":
             kind = .cwdChanged(Self.decode(payload))
-        case "O":
-            kind = .openRemoteCode(payload: payload)
         case "D":
             kind = .commandFinished(
                 status: Int32(payload.trimmingCharacters(in: .whitespacesAndNewlines)) ?? -1

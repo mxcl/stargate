@@ -484,19 +484,19 @@ public struct TerminalCommands: Commands {
     let hosts: [TerminalHost]
     let nextProjectTerminal: (() -> Void)?
     let newWindow: () -> Void
-    let newSSHWindow: (TerminalHost) -> Void
+    let newRemoteWindow: (TerminalHost) -> Void
     let managesTabs: Bool
 
     public init(workspace: TerminalWorkspace, enabled: Bool, hosts: [TerminalHost] = [],
                 managesTabs: Bool = false, newWindow: @escaping () -> Void,
-                newSSHWindow: @escaping (TerminalHost) -> Void = { _ in },
+                newRemoteWindow: @escaping (TerminalHost) -> Void = { _ in },
                 nextProjectTerminal: (() -> Void)? = nil) {
         self.workspace = workspace
         self.enabled = enabled
         self.hosts = hosts
         self.managesTabs = managesTabs
         self.newWindow = newWindow
-        self.newSSHWindow = newSSHWindow
+        self.newRemoteWindow = newRemoteWindow
         self.nextProjectTerminal = nextProjectTerminal
     }
 
@@ -516,7 +516,7 @@ public struct TerminalCommands: Commands {
                 Button("New Terminal Window", action: newWindow).keyboardShortcut("n")
                 if !hosts.isEmpty { Menu("New Terminal Session") {
                     ForEach(hosts, id: \.id) { host in
-                        Button(host.name) { newSSHWindow(host) }
+                        Button(host.name) { newRemoteWindow(host) }
                     }
                 } }
                 Button("New Tab") { workspace.newTab() }

@@ -68,7 +68,7 @@ func checkoutAbsentProject() async throws {
 @Test("remote checkout prepares replication before requesting a branch", arguments: [ProjectPlacement.notPresent, .mirrored])
 @MainActor
 func checkoutRemoteWaitsForMirror(placement: ProjectPlacement) async throws {
-    let host = SyncHost(machine: "Peer", peer: "peer", root: "/projects", executable: "/unused")
+    let host = SyncHost(machine: "Peer", peer: "peer", root: "/projects")
     var commands = 0
     let model = AppModel(connectToHelper: false) { command in
         commands += 1
@@ -140,7 +140,7 @@ func hostPlacementStatus() throws {
 @Test("Project terminals are only available for checked-out hosts")
 @MainActor
 func projectTerminalCheckoutEligibility() {
-    let host = SyncHost(machine: "Peer", peer: "peer", root: "/projects", executable: "/unused")
+    let host = SyncHost(machine: "Peer", peer: "peer", root: "/projects")
     let model = AppModel(connectToHelper: false)
     model.configuration = AppConfiguration(root: "/projects", machine: "Local", hosts: [host],
         folders: [SyncFolder(name: "project", isLocal: true, availableLocally: true)])
@@ -168,7 +168,7 @@ func projectTerminalCheckoutEligibility() {
 @Test("Host tabs wait for host state and remain visible during repository refresh")
 @MainActor
 func hostTabsSurviveRepositoryLoading() {
-    let host = SyncHost(machine: "Peer", peer: "peer", root: "/projects", executable: "/unused")
+    let host = SyncHost(machine: "Peer", peer: "peer", root: "/projects")
     let model = AppModel(connectToHelper: false)
     model.configuration = AppConfiguration(root: "/projects", machine: "Local", hosts: [host])
     model.selectedProjectName = "project"

@@ -128,7 +128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 private struct HostDraft {
     var peer = ""
     var root = ""
-    var executable = Configuration.defaultRemoteExecutable
 }
 
 struct CheckoutRequest: Identifiable {
@@ -1472,7 +1471,6 @@ final class AppModel: ObservableObject {
                 let reply = try await sendCommand(.addHost(
                     peer: draft.peer,
                     root: draft.root,
-                    executable: draft.executable,
                     allowNameCollisions: allowNameCollisions
                 ))
                 apply(reply)
@@ -1834,7 +1832,7 @@ final class AppModel: ObservableObject {
     private nonisolated static func remoteConfiguration(_ host: SyncHost, in app: AppConfiguration,
                                                         receiveOnly: Bool = false) -> Configuration {
         Configuration(root: app.root, machine: app.machine, peer: host.peer,
-                      remoteRoot: receiveOnly ? "" : host.root, remoteExecutable: host.executable, transport: host.transport,
+                      remoteRoot: receiveOnly ? "" : host.root,
                       remoteMachine: host.machine, remoteReceiveOnly: receiveOnly ? true : nil)
     }
 
@@ -3178,7 +3176,7 @@ struct SettingsView: View {
                 }
                 Table(model.configuration.hosts, selection: $model.selectedHostID) {
                     TableColumn("Name", value: \.name)
-                    TableColumn("SSH Host", value: \.peer)
+                    TableColumn("Peer alias", value: \.peer)
                     TableColumn("Projects Folder", value: \.root)
                 }
                 if let error = model.hostError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
@@ -3284,9 +3282,8 @@ private struct AddHostView: View {
         VStack(alignment: .leading) {
             Text("Add Host").font(.title2.bold())
             Form {
-                TextField("SSH host", text: $model.hostDraft.peer)
+                TextField("Enrolled Tailscale alias", text: $model.hostDraft.peer)
                 TextField("Projects folder", text: $model.hostDraft.root)
-                TextField("portald executable", text: $model.hostDraft.executable)
             }
             .formStyle(.grouped)
             if let error = model.hostError { Text(error).foregroundStyle(.red).textSelection(.enabled) }

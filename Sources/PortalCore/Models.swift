@@ -7,13 +7,7 @@ public enum SyncProtocol {
     public static let version = 9
 }
 
-public enum PeerTransport: String, Codable, Sendable {
-    case ssh, tailscale
-}
-
 public struct Configuration: Codable, Equatable, Sendable {
-    public static let defaultRemoteExecutable = "/Applications/Stargate.app/Contents/Resources/portald"
-
     public static var defaultMachine: String {
         #if canImport(SystemConfiguration)
         if let name = SCDynamicStoreCopyComputerName(nil, nil) {
@@ -35,30 +29,23 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var machine: String
     public var peer: String
     public var remoteRoot: String
-    public var transport: PeerTransport?
-    public var remoteExecutable: String
     public var repositories: [String]?
     public var appliedRenames: [UUID]?
     public var remoteMachine: String?
-    public var remoteDisplayName: String?
     public var remoteState: String?
     public var remoteReceiveOnly: Bool?
     public var syncCheckouts: Bool?
 
     public init(root: String, machine: String, peer: String, remoteRoot: String,
-                remoteExecutable: String = Configuration.defaultRemoteExecutable, transport: PeerTransport? = nil,
-                repositories: [String]? = nil, remoteMachine: String? = nil, remoteDisplayName: String? = nil,
+                repositories: [String]? = nil, remoteMachine: String? = nil,
                 remoteState: String? = nil, remoteReceiveOnly: Bool? = nil,
                 syncCheckouts: Bool? = nil, appliedRenames: [UUID]? = nil) {
         self.root = root
         self.machine = machine
         self.peer = peer
         self.remoteRoot = remoteRoot
-        self.transport = transport
-        self.remoteExecutable = remoteExecutable
         self.repositories = repositories
         self.remoteMachine = remoteMachine
-        self.remoteDisplayName = remoteDisplayName
         self.remoteState = remoteState
         self.remoteReceiveOnly = remoteReceiveOnly
         self.syncCheckouts = syncCheckouts
@@ -77,10 +64,10 @@ public struct Configuration: Codable, Equatable, Sendable {
         }
         try Validator.machine(machine)
         guard !peer.isEmpty, !peer.hasPrefix("-") else {
-            throw SyncError.invalidConfiguration("Invalid SSH peer")
+            throw SyncError.invalidConfiguration("Invalid Tailscale peer alias")
         }
-        guard !remoteExecutable.isEmpty, remoteReceiveOnly == true || !remoteRoot.isEmpty else {
-            throw SyncError.invalidConfiguration("Remote folder and executable are required")
+        guard remoteReceiveOnly == true || !remoteRoot.isEmpty else {
+            throw SyncError.invalidConfiguration("Remote folder is required")
         }
         guard remoteState?.isEmpty != true else {
             throw SyncError.invalidConfiguration("Remote state path is required")
@@ -95,38 +82,6 @@ public struct Configuration: Codable, Equatable, Sendable {
 
     public static func load(_ url: URL) throws -> Configuration {
         try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: url))
-    }
-}
-
-public struct PeerRepositoryLocation: Equatable, Sendable {
-    public let machine: String
-    public let displayName: String?
-    public let sshTarget: String
-    public let root: String
-
-    public init(machine: String, sshTarget: String, root: String, displayName: String? = nil) {
-        self.machine = machine
-        self.displayName = displayName
-        self.sshTarget = sshTarget
-        self.root = root
-    }
-
-    func validate() throws {
-        try Validator.machine(machine)
-        guard !sshTarget.isEmpty, !sshTarget.hasPrefix("-"), !root.isEmpty else {
-            throw SyncError.invalidConfiguration("Invalid peer repository location")
-        }
-    }
-
-    var remoteName: String {
-        let chosen = Validator.remote(Configuration.sanitizedMachine(displayName ?? machine))
-        return chosen.isEmpty ? Validator.remote(machine) : chosen
-    }
-
-    func url(for repository: String) throws -> String {
-        try validate()
-        try Validator.project(repository)
-        return "\(sshTarget):\(root.hasSuffix("/") ? root : root + "/")\(repository)"
     }
 }
 
@@ -184,20 +139,17 @@ public struct SyncHost: Codable, Equatable, Identifiable, Sendable {
     public var displayName: String?
     public var peer: String
     public var root: String
-    public var transport: PeerTransport?
-    public var executable: String
     public var hardware: HostHardware?
 
     public var name: String { displayName ?? machine }
 
     public init(id: UUID = UUID(), machine: String, displayName: String? = nil, peer: String, root: String,
-                executable: String = Configuration.defaultRemoteExecutable, hardware: HostHardware? = nil) {
+                hardware: HostHardware? = nil) {
         self.id = id
         self.machine = machine
         self.displayName = displayName
         self.peer = peer
         self.root = root
-        self.executable = executable
         self.hardware = hardware
     }
 }
@@ -302,10 +254,10 @@ public struct AppConfiguration: Codable, Equatable, Sendable {
     public mutating func addHost(_ host: SyncHost, repositories: [String]) throws -> [String] {
         try Validator.machine(host.machine)
         guard !host.peer.isEmpty, !host.peer.hasPrefix("-") else {
-            throw SyncError.invalidConfiguration("Invalid SSH peer")
+            throw SyncError.invalidConfiguration("Invalid Tailscale peer alias")
         }
-        guard !host.root.isEmpty, !host.executable.isEmpty else {
-            throw SyncError.invalidConfiguration("Remote folder and executable are required")
+        guard !host.root.isEmpty else {
+            throw SyncError.invalidConfiguration("Remote folder is required")
         }
         guard host.machine != machine else {
             throw SyncError.invalidConfiguration("A host cannot use this Mac's machine name")

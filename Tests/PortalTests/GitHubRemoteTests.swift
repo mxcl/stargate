@@ -12,7 +12,7 @@ func githubFetchIsolation() throws {
     _ = try Git.run(["init", "-b", "main", source.path])
     _ = try git(source, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "first"])
     _ = try Git.run(["clone", source.path, local.path])
-    _ = try git(local, ["remote", "set-url", "origin", "https://github.com/test/project.git"])
+    _ = try git(local, ["remote", "set-url", "origin", "git@github.com:test/project.git"])
     _ = try git(local, ["config", "url.\(source.path).insteadOf", "https://github.com/test/project.git"])
     _ = try git(local, ["config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"])
     _ = try git(local, ["config", "fetch.pruneTags", "true"])

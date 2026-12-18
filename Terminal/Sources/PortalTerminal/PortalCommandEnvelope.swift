@@ -32,7 +32,7 @@ public enum PortalCommandEnvelope {
         let encoded = Data(command.utf8).base64EncodedString()
         let exit = exitsShellAfterCompletion ? "; exit \"$__portal_status\"" : ""
         // Sessions outlive app upgrades, and commands can re-enable the shell editor.
-        // Hide the envelope, but let commands (including SSH) inherit normal input echo.
+        // Hide the envelope, but let commands inherit normal input echo.
         // Continue the entire shell expression across physical lines. Darwin
         // caps canonical input at 1024 bytes, even when echo is disabled.
         return [

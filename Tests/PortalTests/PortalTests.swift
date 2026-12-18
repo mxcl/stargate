@@ -8,13 +8,6 @@ import SystemConfiguration
 @Suite(.serialized)
 struct PortalTests {
 
-@Test("peer executable defaults to the installed app bundle")
-func defaultPeerExecutable() {
-    let configuration = Configuration(root: "/", machine: "mac", peer: "peer", remoteRoot: "/tmp")
-    #expect(configuration.remoteExecutable == "/Applications/Stargate.app/Contents/Resources/portald")
-    #expect(configuration.syncCheckouts != true)
-}
-
 @Test("machine defaults to the macOS Computer Name")
 func defaultMachineName() {
     #if canImport(SystemConfiguration)
@@ -318,6 +311,8 @@ func githubOriginURL() throws {
     let repository = Repository(name: "project", url: fixture.a.appendingPathComponent("project"))
     _ = try git(["-C", repository.url.path, "remote", "add", "origin", "git@github.com:mxcl/git-sync.git"])
     #expect(repository.githubURL?.absoluteString == expected)
+    #expect(try repository.githubRemotes().first?.url == expected + ".git")
+    #expect(try git(["-C", repository.url.path, "remote", "get-url", "origin"]) == "git@github.com:mxcl/git-sync.git")
 }
 
 @Test("a mirrored project can create a checkout from a peer branch")
@@ -1003,26 +998,6 @@ func appOwnedBackupConfiguration() throws {
     try configuration.validate()
 }
 
-@Test("managed Git remotes share the peer ref namespaces")
-func managedGitRemote() throws {
-    let fixture = try Fixture()
-    let repository = try #require(Repository.discover(in: fixture.a).first)
-    let peer = PeerRepositoryLocation(machine: "My_Peer.local", sshTarget: "b.example", root: "~/src")
-
-    try repository.configureRemote(peer)
-
-    #expect(try git(["-C", repository.url.path, "remote", "get-url", "my-peer-local"])
-            == "b.example:~/src/project")
-    #expect(try git(["-C", repository.url.path, "config", "--get-all", "remote.my-peer-local.fetch"])
-            == "+refs/heads/*:refs/remotes/my-peer-local/*\n+refs/tags/*:refs/sync/My_Peer.local/tags/*")
-    #expect(try git(["-C", repository.url.path, "config", "--get", "remote.my-peer-local.tagOpt"]) == "--no-tags")
-    #expect(try git(["-C", repository.url.path, "config", "--get", "remote.my-peer-local.prune"]) == "true")
-
-    try repository.configureRemote(PeerRepositoryLocation(machine: "My_Peer.local", sshTarget: "new-b", root: "/code/"))
-    #expect(try git(["-C", repository.url.path, "remote", "get-url", "my-peer-local"])
-            == "new-b:/code/project")
-}
-
 @Test("peer ref labels use chosen host names and preserve stored identities")
 func peerReferenceDisplayNames() {
     let host = SyncHost(machine: "ip-172-31-47-224.internal", displayName: "Atlas", peer: "atlas", root: "/apps")
@@ -1039,19 +1014,6 @@ func peerReferenceDisplayNames() {
         let reference = RepositoryReference(fullName: ref, oid: "abc")
         #expect(reference.displayName(hosts: [host]) == reference.name)
     }
-}
-
-@Test("managed Git remotes use the chosen name without changing peer namespaces")
-func managedGitRemoteDisplayName() throws {
-    let fixture = try Fixture()
-    let repository = try #require(Repository.discover(in: fixture.a).first)
-    let peer = PeerRepositoryLocation(machine: "ip-172-31-47-224.internal", sshTarget: "atlas",
-                                      root: "/apps", displayName: "Atlas")
-    try repository.configureRemote(peer)
-    #expect(try git(["-C", repository.url.path, "remote"]) == "atlas")
-    #expect(try git(["-C", repository.url.path, "remote", "get-url", "atlas"]) == "atlas:/apps/project")
-    #expect(try git(["-C", repository.url.path, "config", "--get-all", "remote.atlas.fetch"])
-            == "+refs/heads/*:refs/remotes/ip-172-31-47-224-internal/*\n+refs/tags/*:refs/sync/ip-172-31-47-224.internal/tags/*")
 }
 
 @Test("host discovery prepopulates locations but sync requires both hosts")

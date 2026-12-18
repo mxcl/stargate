@@ -60,7 +60,7 @@ struct RexStreamTests {
                                     directory: fields[1])
             PtySession.configureHosts([host])
             defer { PtySession.configureHosts([]) }
-            let ref = SessionRef(location: .sshHost(host.id), sessionID: UUID().uuidString)
+            let ref = SessionRef(location: .remoteHost(host.id), sessionID: UUID().uuidString)
             func open(_ create: Bool, _ log: Log) async throws -> PtySession {
                 let session = PtySession(sessionRef: ref, streamHelper: helper)
                 session.onHistoryOutput = log.append

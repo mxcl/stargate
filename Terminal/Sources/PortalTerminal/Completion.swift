@@ -1054,7 +1054,7 @@ final class PortalCompletionEngine: @unchecked Sendable {
                     input: input,
                     timeout: timeout
                 )
-            case .sshHost(let hostID):
+            case .remoteHost(let hostID):
                 // Store remote recall locally, isolated by Stargate host UUID.
                 return try PtySession.runLocalBridgeSubcommand(
                     historyHost: hostID,
@@ -1496,7 +1496,7 @@ final class PortalCompletionEngine: @unchecked Sendable {
         switch request.location {
         case .local:
             return "local:\(request.shellPath):\(request.environment["PATH"] ?? "")"
-        case .sshHost(let hostID):
+        case .remoteHost(let hostID):
             return "ssh:\(hostID)"
         }
     }
@@ -1519,7 +1519,7 @@ final class PortalCompletionEngine: @unchecked Sendable {
                 response.suggestions.map { ($0.displayText, $0.source) },
                 uniquingKeysWith: { first, _ in first }
             )
-        case .sshHost:
+        case .remoteHost:
             // Never substitute this Mac's PATH for the remote shell's.
             return [:]
         }
@@ -1544,7 +1544,7 @@ final class PortalCompletionEngine: @unchecked Sendable {
                     return false
                 }
             }
-        case .sshHost(let hostID):
+        case .remoteHost(let hostID):
             return remotePathSuggestions(
                 hostID: hostID,
                 prefix: prefix,
@@ -1558,7 +1558,7 @@ final class PortalCompletionEngine: @unchecked Sendable {
         switch request.location {
         case .local:
             return localPathSuggestions(prefix: prefix, cwd: request.cwd, foldersOnly: foldersOnly)
-        case .sshHost(let hostID):
+        case .remoteHost(let hostID):
             return remotePathSuggestions(
                 hostID: hostID,
                 prefix: prefix,
@@ -2371,7 +2371,7 @@ enum ShellCommandRunner {
                 timeout: timeout,
                 outputLimit: outputLimit
             )
-        case .sshHost:
+        case .remoteHost:
             // Rex does not offer out-of-band shell execution for Fig generators.
             return nil
         }

@@ -46,7 +46,7 @@ struct SessionPickerSnapshot: Equatable, Sendable {
     func offeringNewSessions(on hosts: [TerminalHost]) -> Self {
         var snapshot = self
         for host in hosts {
-            let location = SessionLocation.sshHost(host.id)
+            let location = SessionLocation.remoteHost(host.id)
             let candidate = SessionPickerCandidate(
                 sessionRef: SessionRef(location: location, sessionID: "new", hostName: host.name),
                 hostTitle: host.name, title: "New session", cwd: host.directory,
@@ -64,7 +64,7 @@ struct SessionPickerSnapshot: Equatable, Sendable {
             snapshot.sections.append(SessionPickerSection(location: .local,
                 title: Host.current().localizedName ?? "This Mac", newSession: nil, items: []))
         }
-        let order = hosts.reversed().map { SessionLocation.sshHost($0.id) } + [.local]
+        let order = hosts.reversed().map { SessionLocation.remoteHost($0.id) } + [.local]
         snapshot.sections.sort {
             (order.firstIndex(of: $0.location) ?? -1) < (order.firstIndex(of: $1.location) ?? -1)
         }
@@ -138,7 +138,7 @@ final class SessionPickerModel {
             switch $0.sessionRef.location {
             case .local: inventory.local == nil
             // Saved remote history is metadata, not evidence that a session still exists.
-            case .sshHost: inventory.remote == nil
+            case .remoteHost: inventory.remote == nil
             }
         }
         let initialCommandRecency = initial.reduce(into: [SessionRef: Date]()) { result, candidate in
@@ -156,7 +156,7 @@ final class SessionPickerModel {
                 var candidate = candidate
                 candidate.lastCommandAt = candidate.lastCommandAt
                     ?? initialCommandRecency[candidate.sessionRef]
-                if case .sshHost = candidate.sessionRef.location,
+                if case .remoteHost = candidate.sessionRef.location,
                    candidate.commandHistory.isEmpty {
                     candidate.commandHistory = initialCommandHistory[candidate.sessionRef] ?? []
                 }
@@ -229,7 +229,7 @@ final class SessionPickerModel {
                         if let result {
                             unconfirmedInitialCandidates.removeAll {
                                 if let location { return $0.sessionRef.location == location }
-                                if case .sshHost = $0.sessionRef.location { return true }
+                                if case .remoteHost = $0.sessionRef.location { return true }
                                 return false
                             }
                             if let location {
@@ -251,7 +251,7 @@ final class SessionPickerModel {
                             homeDirectory: homeDirectory
                         ))
                         // Fetch once when the picker opens or a user action refreshes it.
-                        // Leaving it visible must not create a background SSH poll.
+                        // Leaving it visible must not create a background remote poll.
                     }
                 }
             }

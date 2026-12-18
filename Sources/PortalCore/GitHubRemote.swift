@@ -40,7 +40,8 @@ extension Repository {
             let name = String(name)
             let origin = try Git.text(["-C", url.path, "config", "--get", "remote.\(name).url"])
             guard let github = Self.githubURL(forOrigin: origin) else { return nil }
-            return GitHubRemote(name: name, repository: String(github.path.dropFirst()).lowercased(), url: origin)
+            return GitHubRemote(name: name, repository: String(github.path.dropFirst()).lowercased(),
+                                url: github.absoluteString + ".git")
         }
     }
 
@@ -109,7 +110,8 @@ extension Repository {
                 }
             }
             // Use the URL, not the remote name: mirror, tag and fetch configuration cannot add destinations.
-            _ = try Git.run(["-C", url.path, "-c", "fetch.pruneTags=false", "fetch",
+            _ = try Git.run(["-C", url.path, "-c", "protocol.ssh.allow=never",
+                         "-c", "fetch.pruneTags=false", "fetch",
                              "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
                              "--no-auto-maintenance", "--prune", "--refmap=", "--", remote.url,
                              "+refs/heads/*:\(prefix)*"], environment: ["GIT_TERMINAL_PROMPT": "0"])
@@ -135,7 +137,8 @@ extension Repository {
             throw SyncError.invalidConfiguration("GitHub tag destination contains symbolic refs")
         }
         // Tags are never forced or pruned, even when local fetch configuration requests it.
-        _ = try Git.run(["-C", url.path, "-c", "fetch.pruneTags=false", "fetch",
+        _ = try Git.run(["-C", url.path, "-c", "protocol.ssh.allow=never",
+                         "-c", "fetch.pruneTags=false", "fetch",
                          "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules",
                          "--no-auto-maintenance", "--refmap=", "--", remote.url,
                          "refs/tags/*:refs/tags/*"], environment: ["GIT_TERMINAL_PROMPT": "0"])

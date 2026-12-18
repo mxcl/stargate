@@ -92,7 +92,7 @@ func archivePreservesSelection() async throws {
 @Test("archive restore targets the selected host", arguments: [false, true])
 @MainActor
 func archiveRestoreSelectedHost(remote: Bool) async throws {
-    let host = SyncHost(machine: "pangolin", peer: "pangolin", root: "/projects", executable: "/unused")
+    let host = SyncHost(machine: "pangolin", peer: "pangolin", root: "/projects")
     let item = try JSONDecoder().decode(BackupItem.self, from: Data("""
         {"name":"project","status":"archived","mirroredBy":[],
          "snapshots":[{"id":"source","machine":"source","branches":["main"],"syncMachines":[]}]}
@@ -117,7 +117,7 @@ func archiveRestoreSelectedHost(remote: Bool) async throws {
 @Test("archive offers every present host regardless of the selected tab")
 @MainActor
 func archiveHostChoices() {
-    let hosts = (0..<3).map { SyncHost(machine: "Peer \($0)", peer: "peer\($0)", root: "/projects", executable: "/unused") }
+    let hosts = (0..<3).map { SyncHost(machine: "Peer \($0)", peer: "peer\($0)", root: "/projects") }
     let model = AppModel(connectToHelper: false)
     model.configuration = AppConfiguration(root: "/projects", machine: "Local", hosts: hosts,
         folders: [SyncFolder(name: "project", isLocal: true, availableLocally: true)],
@@ -138,7 +138,7 @@ func archiveHostChoices() {
 @Test("archive processes only chosen hosts and stops on failure", arguments: [false, true])
 @MainActor
 func archiveChosenHosts(fails: Bool) async {
-    let hosts = (0..<3).map { SyncHost(machine: "Peer \($0)", peer: "peer\($0)", root: "/projects", executable: "/unused") }
+    let hosts = (0..<3).map { SyncHost(machine: "Peer \($0)", peer: "peer\($0)", root: "/projects") }
     var received: [UUID?] = []
     let model = AppModel(connectToHelper: false) { command in
         guard case .setPlacement(let placement, let project, let hostID, _) = command else {

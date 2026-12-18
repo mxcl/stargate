@@ -318,7 +318,7 @@ final class PtySession {
             throw RexError("Rex session belongs to another host or agent")
         }
         if let hostID = target.hostID {
-            guard let remote = target.remote else { throw RexError("Legacy SSH tab. Open a new Rex tab.") }
+            guard let remote = target.remote else { throw RexError("Legacy tab. Open a new Rex tab.") }
             guard try resolveRemote(hostID) == remote else { throw RexError("Rex host mapping changed") }
         }
         return target

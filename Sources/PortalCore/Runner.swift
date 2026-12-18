@@ -142,22 +142,18 @@ public enum Runner {
                     arguments.append("--selective")
                     for repository in repositories { arguments += ["--repository", repository] }
                 }
-                if !isBackup, let remoteState = configuration.remoteState { arguments += ["--state", remoteState] }
                 if !isBackup, configuration.syncCheckouts == true { arguments.append("--sync-checkouts") }
-                try configurePeer(process, configuration, arguments: arguments, streaming: true)
+                try configurePeer(process, configuration, arguments: arguments)
                 process.standardInput = input
                 process.standardOutput = output
                 process.standardError = FileHandle.standardError
                 try process.run()
-                logger("\(configuration.transport == .tailscale ? "Tailscale" : "SSH") connecting to \(configuration.peer)")
+                logger("Tailscale connecting to \(configuration.peer)")
                 let session = try SyncSession(
                     root: configuration.expandedRoot, machine: configuration.machine,
                     input: output.fileHandleForReading, output: input.fileHandleForWriting,
                     stateURL: stateURL, repositories: configuration.repositories.map(Set.init),
-                    peerRepositoryLocation: configuration.remoteReceiveOnly == true ? nil : configuration.remoteMachine.map {
-                        PeerRepositoryLocation(machine: $0, sshTarget: configuration.peer,
-                                               root: configuration.remoteRoot, displayName: configuration.remoteDisplayName)
-                    },
+                    expectedPeer: configuration.remoteMachine,
                     namingRevision: configuration.appliedRenames, isInitiator: true,
                     backupProgress: isBackup ? backupProgress : nil,
                     syncCheckouts: configuration.syncCheckouts == true,
@@ -480,41 +476,22 @@ public enum Runner {
         }
     }
 
-    private static func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    // Legacy hosts keep their SSH settings. A failed direct connection must
-    // never change transport or send the request to a fallback destination.
-    static func configurePeer(_ process: Process, _ config: Configuration, arguments: [String],
-                              streaming: Bool = false, watching: Bool = false) throws {
-        switch config.transport ?? .ssh {
-        case .tailscale:
-            guard config.remoteState == nil else {
-                throw SyncError.invalidConfiguration("Set the state path on the receiving Tailscale host.")
-            }
-            guard let executable = Bundle.main.executableURL else {
-                throw SyncError.invalidConfiguration("Cannot locate Stargate transport")
-            }
-            var parent = executable.deletingLastPathComponent()
-            while parent.path != "/" {
-                if parent.pathExtension == "app" && parent.lastPathComponent != "Portal Menu Helper.app" { break }
-                parent.deleteLastPathComponent()
-            }
-            let base = parent.path == "/" ? executable.deletingLastPathComponent()
-                : parent.appendingPathComponent("Contents/Helpers")
-            process.executableURL = base.appendingPathComponent("stargate-link")
-            process.arguments = ["connect", config.peer] + arguments
-        case .ssh:
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-            var options = streaming ? [] : ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
-            if watching { options += ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=2"] }
-            process.arguments = options + ["-T", "--", config.peer, remoteCommand(config.remoteExecutable, arguments)]
+    static func configurePeer(_ process: Process, _ config: Configuration, arguments: [String]) throws {
+        guard config.remoteState == nil else {
+            throw SyncError.invalidConfiguration("Set the state path on the receiving Tailscale host.")
         }
-    }
-
-    static func remoteCommand(_ executable: String, _ arguments: [String]) -> String {
-        "exec " + ([executable] + arguments).map(shellQuote).joined(separator: " ")
+        guard let executable = Bundle.main.executableURL else {
+            throw SyncError.invalidConfiguration("Cannot locate Stargate transport")
+        }
+        var parent = executable.deletingLastPathComponent()
+        while parent.path != "/" {
+            if parent.pathExtension == "app" && parent.lastPathComponent != "Portal Menu Helper.app" { break }
+            parent.deleteLastPathComponent()
+        }
+        let base = parent.path == "/" ? executable.deletingLastPathComponent()
+            : parent.appendingPathComponent("Contents/Helpers")
+        process.executableURL = base.appendingPathComponent("stargate-link")
+        process.arguments = ["connect", config.peer] + arguments
     }
 }
 

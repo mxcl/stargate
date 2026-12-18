@@ -561,20 +561,6 @@ public struct Repository: Equatable {
         return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
     }
 
-    public func configureRemote(_ peer: PeerRepositoryLocation, repositoryName: String? = nil) throws {
-        try peer.validate()
-        let remote = peer.remoteName
-        let key = "remote.\(remote)"
-        _ = try Git.run(["-C", url.path, "config", "--local", "--replace-all",
-                         "\(key).url", peer.url(for: repositoryName ?? name)])
-        _ = try Git.run(["-C", url.path, "config", "--local", "--replace-all",
-                         "\(key).fetch", "+refs/heads/*:refs/remotes/\(Validator.remote(peer.machine))/*"])
-        _ = try Git.run(["-C", url.path, "config", "--local", "--add",
-                         "\(key).fetch", "+refs/tags/*:refs/sync/\(peer.machine)/tags/*"])
-        _ = try Git.run(["-C", url.path, "config", "--local", "\(key).tagOpt", "--no-tags"])
-        _ = try Git.run(["-C", url.path, "config", "--local", "\(key).prune", "true"])
-    }
-
     public func pack(oid: String, excluding candidates: [String]) throws -> Data {
         try Validator.oid(oid)
         let expressions = Set(candidates).map { "\($0)^{object}" }

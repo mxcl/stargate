@@ -23,12 +23,12 @@ private struct TestCatalogStorage: Codable {
 
 @Suite("Session catalog")
 struct SessionCatalogTests {
-    @Test("SSH sessions restore in their original project after app closure")
-    func restoreSSHSession() throws {
+    @Test("Remote sessions restore in their original project after app closure")
+    func restoreRemoteSession() throws {
         let store = MemorySessionCatalogStore()
         let catalog = SessionCatalog(store: store, windowID: "project")
         var remote = record(id: "remote", windowID: "project", createdAt: 1)
-        remote.sessionRef = SessionRef(location: .sshHost("host"), sessionID: "remote")
+        remote.sessionRef = SessionRef(location: .remoteHost("host"), sessionID: "remote")
         try catalog.persist(visibleTabs: [remote], activeSessionRef: remote.resolvedRef)
         let reopened = SessionCatalog(store: store, windowID: "project")
         #expect(reopened.restore(restoresPersistedWindow: false).tabs.map(\.resolvedRef) == [remote.resolvedRef])
@@ -53,7 +53,7 @@ struct SessionCatalogTests {
         newer.cwd = alias.path
         var remote = record(id: "remote", windowID: "three", createdAt: 100)
         remote.cwd = directory.path
-        remote.sessionRef = SessionRef(location: .sshHost("remote"), sessionID: "remote")
+        remote.sessionRef = SessionRef(location: .remoteHost("remote"), sessionID: "remote")
         let records = [newer, remote, older]
 
         #expect(SessionCatalog.mostRecentLocalSession(in: records, at: alias)?.sessionID == "older")

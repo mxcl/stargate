@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// The daemon owns the session. This view is just one local or SSH client.
+/// The daemon owns the session. This view is just one local or remote client.
 public struct AgentTerminal: NSViewControllerRepresentable {
     let sessionID: String
     let hostID: String?
@@ -15,7 +15,7 @@ public struct AgentTerminal: NSViewControllerRepresentable {
 
     public func makeNSViewController(context: Context) -> NSViewController {
         PtySession.configureHosts(hosts)
-        let ref = SessionRef(location: hostID.map(SessionLocation.sshHost) ?? .local, sessionID: sessionID)
+        let ref = SessionRef(location: hostID.map(SessionLocation.remoteHost) ?? .local, sessionID: sessionID)
         let record = SessionCatalog.Record(sessionRef: ref, sessionID: sessionID, title: "Codex", cwd: "/",
             windowID: nil, createdAt: nil, commandCount: 1, runningCommand: "codex", commandHistory: ["codex"])
         return TerminalViewController(windowID: sessionID, restoresPersistedWindow: false,

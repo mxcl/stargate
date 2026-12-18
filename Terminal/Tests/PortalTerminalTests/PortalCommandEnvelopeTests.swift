@@ -29,7 +29,6 @@ struct PortalCommandEnvelopeTests {
         export LC_TERMINAL=Portal
         export LC_TERMINAL_VERSION='0.1.0'
         export __CFBundleIdentifier='dev.mxcl.portal.terminal'
-        \(TerminalViewController.remoteCodeFunctionScript)
         \(PortalCommandEnvelope.inputSetupScript)
         PROMPT=''
         RPROMPT=''

@@ -187,7 +187,7 @@ func mergedBranchControl() throws {
     }
     serve()
     #expect(try Runner.retainMergedBranchLocally(backup, socket: socket) == backup)
-    // Exercise the same framed stdin/stdout relay used behind SSH, including request EOF.
+    // Exercise the same framed stdin/stdout relay used by the backup link, including request EOF.
     serve()
     let input = Pipe(), output = Pipe()
     let completed = DispatchGroup()

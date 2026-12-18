@@ -19,7 +19,7 @@ import Testing
         #expect(Int(process.pbi_ppid) == serverPID)
         #expect(try RexBinding.list().contains { $0.sessionID == id })
         #expect(throws: RexError.self) {
-            try PtySession.killDetachedSession(sessionRef: SessionRef(location: .sshHost("other"), sessionID: id))
+            try PtySession.killDetachedSession(sessionRef: SessionRef(location: .remoteHost("other"), sessionID: id))
         }
         #expect(try RexClient.sessionIDs().contains(target.session))
         try target.close()

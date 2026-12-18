@@ -82,7 +82,7 @@ func peerWorkingChangesSelection() async throws {
     _ = try Git.run(["init", "-q", project.path])
     try Data("local\n".utf8).write(to: project.appendingPathComponent("local.txt"))
     _ = try Git.run(["-C", project.path, "add", "."])
-    let host = SyncHost(machine: "Pangolin", peer: "", root: "/remote/projects", executable: "/unused")
+    let host = SyncHost(machine: "Pangolin", peer: "", root: "/remote/projects")
     let model = AppModel(connectToHelper: false)
     model.configuration = AppConfiguration(root: root.path, machine: "Maliwan", hosts: [host],
         folders: [SyncFolder(name: "project", isLocal: true, availableLocally: true)])
@@ -150,7 +150,7 @@ func peerWorkingChangesSelection() async throws {
     #expect(model.stagingRows.map(\.id) == [local.id])
     #expect(model.selectedCommitID == local.id)
 
-    // Even with an unusable SSH target, staging is available from pushed state.
+    // Even with an unusable peer alias, staging is available from pushed state.
     let engine = EngineModel(executableURL: URL(fileURLWithPath: "/usr/bin/false"),
         configuration: model.configuration, support: root.appendingPathComponent("support"))
     var snapshot = engine.snapshot()

@@ -5,7 +5,7 @@ public final class SyncSession {
     private let renameRecords: [ProjectRename.Record]
     private let machine: String
     private let includedRepositories: Set<String>?
-    private let peerRepositoryLocation: PeerRepositoryLocation?
+    private let expectedPeer: String?
     private let connection: FramedConnection
     private let state: StateStore
     private let logger: (String) -> Void
@@ -22,14 +22,12 @@ public final class SyncSession {
     private var peerKnown: [String: Set<String>] = [:]
     private var needsFullSync = Set<String>()
     private var repositories: [String: Repository] = [:]
-    private var configuredRemotes = Set<String>()
-    private var peerRepositoryNames: [String: String] = [:]
     private var pendingBackupUpdates: [String: Int] = [:]
     private var stopped = false
 
     public init(root: URL, machine: String, input: FileHandle, output: FileHandle,
                 stateURL: URL, repositories: Set<String>? = nil,
-                peerRepositoryLocation: PeerRepositoryLocation? = nil, namingRevision: [UUID]? = nil,
+                expectedPeer: String? = nil, namingRevision: [UUID]? = nil,
                 isInitiator: Bool = false,
                 receiveOnly: Bool = false,
                 backupProgress: ((BackupProgress) -> Void)? = nil,
@@ -39,7 +37,7 @@ public final class SyncSession {
                 logger: @escaping (String) -> Void = { _ in }) throws {
         try Validator.machine(machine)
         for repository in repositories ?? [] { try Validator.project(repository) }
-        try peerRepositoryLocation?.validate()
+        if let expectedPeer { try Validator.machine(expectedPeer) }
         self.root = root
         self.machine = machine
         let access = try ProjectAccess(root: root)
@@ -50,7 +48,7 @@ public final class SyncSession {
             throw SyncError.invalidConfiguration("Project names changed; reload the connection before syncing.")
         }
         includedRepositories = repositories
-        self.peerRepositoryLocation = peerRepositoryLocation
+        self.expectedPeer = expectedPeer
         connection = FramedConnection(input: input, output: output)
         state = try StateStore(url: stateURL)
         try state.applyRenames(access.records)
@@ -123,16 +121,15 @@ public final class SyncSession {
             switch message.type {
             case "hello":
                 let (peer, epoch) = try message.validatedHello(expectedRevision: ProjectRename.revision(renameRecords))
-                if let peerRepositoryLocation, peer != peerRepositoryLocation.machine {
+                if let expectedPeer, peer != expectedPeer {
                     throw SyncError.invalidProtocol(
-                        "Connected host is \(peer), expected \(peerRepositoryLocation.machine)"
+                        "Connected host is \(peer), expected \(expectedPeer)"
                     )
                 }
                 lock.lock()
                 guard peerMachine == nil else { lock.unlock(); throw SyncError.invalidProtocol("Duplicate HELLO") }
                 peerMachine = peer; peerEpoch = epoch
                 lock.unlock()
-                try configureRemotes()
                 logger("connected to \(peer)")
             case "catalog":
                 let (peer, _) = try currentPeer()
@@ -150,9 +147,7 @@ public final class SyncSession {
                     lock.lock(); let isNew = repositories[id] == nil; lock.unlock()
                     let repository = try Repository.ensure(name: name, in: root, bare: receiveOnly, projectID: id)
                     try state.migrateIdentity(name: name, id: id)
-                    lock.lock(); peerRepositoryNames[id] = name; lock.unlock()
                     repositoryObserver?(id)
-                    try configureRemote(for: repository)
                     lock.lock(); repositories[id] = repository; lock.unlock()
                     sendControl(.inventory(name, known: try repository.knownOIDs(), projectID: id))
                     if isNew && !receiveOnly { try sendCatalog() }
@@ -219,7 +214,6 @@ public final class SyncSession {
         if update.generation < accepted || update.generation == 0 {
             sendControl(.ack(update)); return
         }
-        try configureRemote(for: repository)
         if update.generation == accepted {
             let writer = try PeerRefWriter(repository: repository, peer: peer)
             if let oid = update.oid, try writer.currentOID(for: update.sourceRef) == nil {
@@ -301,7 +295,6 @@ public final class SyncSession {
         let access = try ProjectAccess(root: root, expected: renameRecords)
         defer { withExtendedLifetime(access) {} }
         let found = try Repository.discover(in: root, including: includedRepositories)
-        for repository in found { try configureRemote(for: repository) }
         let byID = try Dictionary(grouping: found, by: { try $0.projectID() })
         guard byID.values.allSatisfy({ $0.count == 1 }) else { throw SyncError.invalidConfiguration("Duplicate project UUID in this root") }
         lock.lock(); repositories = byID.mapValues { $0[0] }; lock.unlock()
@@ -311,27 +304,6 @@ public final class SyncSession {
         lock.lock(); let current = repositories; lock.unlock()
         let ids = Dictionary(uniqueKeysWithValues: current.map { ($0.value.name, $0.key) })
         try connection.send(.catalog(ids.keys.sorted(), identities: ids))
-    }
-
-    private func configureRemotes() throws {
-        lock.lock(); let current = Array(repositories.values); lock.unlock()
-        for repository in current { try configureRemote(for: repository) }
-    }
-
-    private func configureRemote(for repository: Repository) throws {
-        guard let peerRepositoryLocation else { return }
-        let id = try repository.projectID()
-        lock.lock()
-        let peerName = peerRepositoryNames[id]
-        let shouldConfigure = peerMachine != nil && peerName != nil && configuredRemotes.insert(id).inserted
-        lock.unlock()
-        guard shouldConfigure else { return }
-        do {
-            try repository.configureRemote(peerRepositoryLocation, repositoryName: peerName)
-        } catch {
-            lock.lock(); configuredRemotes.remove(id); lock.unlock()
-            throw error
-        }
     }
 
     private func requireIncluded(_ name: String) throws {

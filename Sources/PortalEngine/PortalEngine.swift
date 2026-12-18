@@ -5,7 +5,7 @@ import Foundation
 import PortalCore
 
 public enum EngineControlProtocol {
-    public static let version = 15
+    public static let version = 16
     public static let showPaletteNotification = Notification.Name("dev.mxcl.stargate.show-palette")
     public static let changedNotification = Notification.Name("dev.mxcl.stargate.engine-changed")
     public static var socketURL: URL {
@@ -21,7 +21,7 @@ public enum EngineCommand: Codable, Sendable {
     case pause
     case resume
     case refresh
-    case addHost(peer: String, root: String, executable: String, allowNameCollisions: Bool)
+    case addHost(peer: String, root: String, allowNameCollisions: Bool)
     case renameProject(ProjectRename.Record)
     case cancelProjectRename(UUID)
     case renameHost(id: UUID, name: String)
@@ -251,8 +251,8 @@ public final class EngineModel: ObservableObject {
             case .refresh:
                 refreshLocal()
                 await githubAction?(.refresh)
-            case let .addHost(peer, root, executable, allowNameCollisions):
-                collisions = try await addHost(peer: peer, root: root, executable: executable,
+            case let .addHost(peer, root, allowNameCollisions):
+                collisions = try await addHost(peer: peer, root: root,
                                                allowNameCollisions: allowNameCollisions)
             case let .renameProject(record):
                 try await renameProject(record)
@@ -367,7 +367,7 @@ public final class EngineModel: ObservableObject {
         let backup = backupRoot == nil ? try backupControlConfiguration() : nil
         let connections = configuration.hosts.map { host in
             Configuration(root: configuration.root, machine: configuration.machine,
-                peer: host.peer, remoteRoot: host.root, remoteExecutable: host.executable, transport: host.transport,
+                peer: host.peer, remoteRoot: host.root,
                 remoteMachine: host.machine)
         }
         placementInProgress = "rename"
@@ -448,7 +448,7 @@ public final class EngineModel: ObservableObject {
         let host = hostID.flatMap { id in configuration.hosts.first(where: { $0.id == id }) }
         let connection = host.map {
             Configuration(root: configuration.root, machine: configuration.machine,
-                          peer: $0.peer, remoteRoot: $0.root, remoteExecutable: $0.executable, transport: $0.transport,
+                          peer: $0.peer, remoteRoot: $0.root,
                           repositories: [], remoteMachine: $0.machine)
         }
         stopHostProcess(hostID)
@@ -526,7 +526,7 @@ public final class EngineModel: ObservableObject {
             }
             let connection = host.map {
                 Configuration(root: configuration.root, machine: configuration.machine,
-                              peer: $0.peer, remoteRoot: $0.root, remoteExecutable: $0.executable, transport: $0.transport,
+                              peer: $0.peer, remoteRoot: $0.root,
                               repositories: [], remoteMachine: $0.machine)
             }
             let destinationName = host?.name ?? "this Mac"
@@ -609,11 +609,11 @@ public final class EngineModel: ObservableObject {
     }
 
 
-    public func addHost(peer: String, root: String, executable: String,
+    public func addHost(peer: String, root: String,
                         allowNameCollisions: Bool) async throws -> [String] {
         guard !isChecking else { throw EngineControlError.message("Portal is already checking hosts.") }
         let probe = Configuration(root: configuration.root, machine: configuration.machine,
-                                  peer: peer, remoteRoot: root, remoteExecutable: executable,
+                                  peer: peer, remoteRoot: root,
                                   repositories: [])
         try probe.validate()
         isChecking = true
@@ -624,7 +624,7 @@ public final class EngineModel: ObservableObject {
         }.value
         var candidate = configuration
         let host = SyncHost(machine: inspection.machine, peer: probe.peer,
-                            root: probe.remoteRoot, executable: probe.remoteExecutable, hardware: inspection.hardware)
+                            root: probe.remoteRoot, hardware: inspection.hardware)
         let collisions = try candidate.addHost(host, repositories: inspection.repositories)
         if !collisions.isEmpty && !allowNameCollisions {
             status = "Confirmation required"
@@ -755,8 +755,8 @@ public final class EngineModel: ObservableObject {
         let helper = executableURL
         let connection = Configuration(root: configuration.root, machine: configuration.machine,
                                        peer: host.peer, remoteRoot: host.root,
-                                       remoteExecutable: host.executable, transport: host.transport, repositories: repositories,
-                                       remoteMachine: host.machine, remoteDisplayName: host.name,
+                                       repositories: repositories,
+                                       remoteMachine: host.machine,
                                        syncCheckouts: configuration.syncCheckouts)
         try connection.validate()
         try launch(connection, id: host.id, name: host.name, helper: helper)
@@ -831,8 +831,8 @@ public final class EngineModel: ObservableObject {
                 guard !repositories.isEmpty else { continue }
                 let connection = Configuration(root: configuration.root, machine: configuration.machine,
                                                peer: host.peer, remoteRoot: host.root,
-                                               remoteExecutable: host.executable, transport: host.transport, repositories: repositories,
-                                               remoteMachine: host.machine, remoteDisplayName: host.name,
+                                               repositories: repositories,
+                                               remoteMachine: host.machine,
                                                syncCheckouts: configuration.syncCheckouts, appliedRenames: configuration.appliedRenames)
                 try connection.validate()
                 try launch(connection, id: host.id, name: host.name, helper: helper)
@@ -840,8 +840,8 @@ public final class EngineModel: ObservableObject {
             if let backup = configuration.backup, let host = try configuration.backupHost() {
                 let connection = Configuration(
                     root: configuration.root, machine: configuration.machine,
-                    peer: host.peer, remoteRoot: "", remoteExecutable: host.executable, transport: host.transport,
-                    remoteMachine: host.machine, remoteDisplayName: host.name,
+                    peer: host.peer, remoteRoot: "",
+                    remoteMachine: host.machine,
                     remoteReceiveOnly: true
                 )
                 try connection.validate()
@@ -1022,7 +1022,7 @@ public final class EngineModel: ObservableObject {
         for host in configuration.hosts {
             let probe = Configuration(root: configuration.root, machine: configuration.machine,
                                       peer: host.peer, remoteRoot: host.root,
-                                      remoteExecutable: host.executable, transport: host.transport, repositories: [])
+                                      repositories: [])
             if let inspection = try? await Task.detached(priority: .userInitiated, operation: {
                 try Runner.inspectPeer(probe)
             }).value {
@@ -1059,8 +1059,8 @@ public final class EngineModel: ObservableObject {
         }, hostID: nil)
         for host in configuration.hosts {
             let probe = Configuration(root: configuration.root, machine: configuration.machine,
-                peer: host.peer, remoteRoot: host.root, remoteExecutable: host.executable, transport: host.transport, repositories: [])
-            observeProjects(key: host.id.uuidString, identity: [host.peer, host.root, host.executable, (host.transport ?? .ssh).rawValue],
+                peer: host.peer, remoteRoot: host.root, repositories: [])
+            observeProjects(key: host.id.uuidString, identity: [host.peer, host.root],
                 makeProcess: { try Runner.projectWatchProcess(probe) }, hostID: host.id)
         }
     }
@@ -1290,8 +1290,8 @@ public final class EngineModel: ObservableObject {
     private func backupControlConfiguration() throws -> Configuration? {
         guard let host = try configuration.backupHost() else { return nil }
         return Configuration(root: configuration.root, machine: configuration.machine,
-                             peer: host.peer, remoteRoot: "", remoteExecutable: host.executable, transport: host.transport,
-                             remoteMachine: host.machine, remoteDisplayName: host.name, remoteReceiveOnly: true)
+                             peer: host.peer, remoteRoot: "",
+                             remoteMachine: host.machine, remoteReceiveOnly: true)
     }
 
     private func removeLegacyAgent() {

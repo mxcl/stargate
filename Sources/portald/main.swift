@@ -33,7 +33,7 @@ func defaultStateURL() -> URL {
 
 let usage = """
 Usage:
-  portald run --root PATH --machine NAME --peer SSH_TARGET --remote-root PATH [--remote-machine NAME] [--remote-executable PATH] [--selective --repository NAME ...] [--sync-checkouts] [--state PATH]
+  portald run --root PATH --machine NAME --peer PEER_ALIAS --remote-root PATH [--remote-machine NAME] [--selective --repository NAME ...] [--sync-checkouts] [--state PATH]
   portald run --config PATH [--state PATH]
   portald daemon --stdio --root PATH [--machine NAME] [--selective --repository NAME ...] [--receive-only] [--sync-checkouts] [--state PATH]
   portald list --root PATH
@@ -63,6 +63,9 @@ do {
 
     switch command {
     case "run":
+        guard !arguments.contains("--remote-executable") else {
+            throw SyncError.invalidConfiguration("Configure the daemon on the receiving host.")
+        }
         let configuration: Configuration
         if let path = value("--config", in: arguments) {
             configuration = try Configuration.load(URL(fileURLWithPath: NSString(string: path).expandingTildeInPath))
@@ -72,7 +75,6 @@ do {
                 machine: try required("--machine", in: arguments),
                 peer: try required("--peer", in: arguments),
                 remoteRoot: try required("--remote-root", in: arguments),
-                remoteExecutable: value("--remote-executable", in: arguments) ?? Configuration.defaultRemoteExecutable,
                 repositories: arguments.contains("--selective") ? values("--repository", in: arguments) : nil,
                 remoteMachine: value("--remote-machine", in: arguments),
                 syncCheckouts: arguments.contains("--sync-checkouts")
