@@ -11,6 +11,7 @@ app="$stage/Stargate.app"
 menu="$app/Contents/Library/LoginItems/Portal Menu Helper.app"
 mkdir -p "$app/Contents/MacOS" "$menu/Contents/MacOS" "$menu/Contents/Resources"
 Terminal/scripts/bundle.sh "$app/Contents" "$build_dir"
+(cd Transport && CGO_ENABLED=0 go build -trimpath -o "$app/Contents/Helpers/stargate-link" .)
 cp "$build_dir/PortalApp" "$app/Contents/MacOS/"
 cp -R "$build_dir/stargate_PortalApp.bundle" "$build_dir/textual_Textual.bundle" "$build_dir/swiftui-math_SwiftUIMath.bundle" "$app/Contents/Resources/"
 cp "$build_dir/portald" "$app/Contents/Resources/portald"

@@ -367,7 +367,7 @@ public final class EngineModel: ObservableObject {
         let backup = backupRoot == nil ? try backupControlConfiguration() : nil
         let connections = configuration.hosts.map { host in
             Configuration(root: configuration.root, machine: configuration.machine,
-                peer: host.peer, remoteRoot: host.root, remoteExecutable: host.executable,
+                peer: host.peer, remoteRoot: host.root, remoteExecutable: host.executable, transport: host.transport,
                 remoteMachine: host.machine)
         }
         placementInProgress = "rename"
@@ -448,7 +448,7 @@ public final class EngineModel: ObservableObject {
         let host = hostID.flatMap { id in configuration.hosts.first(where: { $0.id == id }) }
         let connection = host.map {
             Configuration(root: configuration.root, machine: configuration.machine,
-                          peer: $0.peer, remoteRoot: $0.root, remoteExecutable: $0.executable,
+                          peer: $0.peer, remoteRoot: $0.root, remoteExecutable: $0.executable, transport: $0.transport,
                           repositories: [], remoteMachine: $0.machine)
         }
         stopHostProcess(hostID)
@@ -526,7 +526,7 @@ public final class EngineModel: ObservableObject {
             }
             let connection = host.map {
                 Configuration(root: configuration.root, machine: configuration.machine,
-                              peer: $0.peer, remoteRoot: $0.root, remoteExecutable: $0.executable,
+                              peer: $0.peer, remoteRoot: $0.root, remoteExecutable: $0.executable, transport: $0.transport,
                               repositories: [], remoteMachine: $0.machine)
             }
             let destinationName = host?.name ?? "this Mac"
@@ -755,7 +755,7 @@ public final class EngineModel: ObservableObject {
         let helper = executableURL
         let connection = Configuration(root: configuration.root, machine: configuration.machine,
                                        peer: host.peer, remoteRoot: host.root,
-                                       remoteExecutable: host.executable, repositories: repositories,
+                                       remoteExecutable: host.executable, transport: host.transport, repositories: repositories,
                                        remoteMachine: host.machine, remoteDisplayName: host.name,
                                        syncCheckouts: configuration.syncCheckouts)
         try connection.validate()
@@ -831,7 +831,7 @@ public final class EngineModel: ObservableObject {
                 guard !repositories.isEmpty else { continue }
                 let connection = Configuration(root: configuration.root, machine: configuration.machine,
                                                peer: host.peer, remoteRoot: host.root,
-                                               remoteExecutable: host.executable, repositories: repositories,
+                                               remoteExecutable: host.executable, transport: host.transport, repositories: repositories,
                                                remoteMachine: host.machine, remoteDisplayName: host.name,
                                                syncCheckouts: configuration.syncCheckouts, appliedRenames: configuration.appliedRenames)
                 try connection.validate()
@@ -840,7 +840,7 @@ public final class EngineModel: ObservableObject {
             if let backup = configuration.backup, let host = try configuration.backupHost() {
                 let connection = Configuration(
                     root: configuration.root, machine: configuration.machine,
-                    peer: host.peer, remoteRoot: "", remoteExecutable: host.executable,
+                    peer: host.peer, remoteRoot: "", remoteExecutable: host.executable, transport: host.transport,
                     remoteMachine: host.machine, remoteDisplayName: host.name,
                     remoteReceiveOnly: true
                 )
@@ -1022,7 +1022,7 @@ public final class EngineModel: ObservableObject {
         for host in configuration.hosts {
             let probe = Configuration(root: configuration.root, machine: configuration.machine,
                                       peer: host.peer, remoteRoot: host.root,
-                                      remoteExecutable: host.executable, repositories: [])
+                                      remoteExecutable: host.executable, transport: host.transport, repositories: [])
             if let inspection = try? await Task.detached(priority: .userInitiated, operation: {
                 try Runner.inspectPeer(probe)
             }).value {
@@ -1059,8 +1059,8 @@ public final class EngineModel: ObservableObject {
         }, hostID: nil)
         for host in configuration.hosts {
             let probe = Configuration(root: configuration.root, machine: configuration.machine,
-                peer: host.peer, remoteRoot: host.root, remoteExecutable: host.executable, repositories: [])
-            observeProjects(key: host.id.uuidString, identity: [host.peer, host.root, host.executable],
+                peer: host.peer, remoteRoot: host.root, remoteExecutable: host.executable, transport: host.transport, repositories: [])
+            observeProjects(key: host.id.uuidString, identity: [host.peer, host.root, host.executable, (host.transport ?? .ssh).rawValue],
                 makeProcess: { try Runner.projectWatchProcess(probe) }, hostID: host.id)
         }
     }
@@ -1290,7 +1290,7 @@ public final class EngineModel: ObservableObject {
     private func backupControlConfiguration() throws -> Configuration? {
         guard let host = try configuration.backupHost() else { return nil }
         return Configuration(root: configuration.root, machine: configuration.machine,
-                             peer: host.peer, remoteRoot: "", remoteExecutable: host.executable,
+                             peer: host.peer, remoteRoot: "", remoteExecutable: host.executable, transport: host.transport,
                              remoteMachine: host.machine, remoteDisplayName: host.name, remoteReceiveOnly: true)
     }
 

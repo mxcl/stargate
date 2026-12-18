@@ -221,11 +221,8 @@ extension Runner {
     public static func projectWatchProcess(_ configuration: Configuration) throws -> Process {
         try configuration.validate()
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-            "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=2", "-T", "--", configuration.peer,
-            remoteCommand(configuration.remoteExecutable, ["watch-projects", "--root", configuration.remoteRoot,
-                "--watch-version", String(ProjectChange.currentVersion)])]
+        try configurePeer(process, configuration, arguments: ["watch-projects", "--root", configuration.remoteRoot,
+            "--watch-version", String(ProjectChange.currentVersion)], watching: true)
         return process
     }
 }

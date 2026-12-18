@@ -7,6 +7,10 @@ public enum SyncProtocol {
     public static let version = 9
 }
 
+public enum PeerTransport: String, Codable, Sendable {
+    case ssh, tailscale
+}
+
 public struct Configuration: Codable, Equatable, Sendable {
     public static let defaultRemoteExecutable = "/Applications/Stargate.app/Contents/Resources/portald"
 
@@ -31,6 +35,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var machine: String
     public var peer: String
     public var remoteRoot: String
+    public var transport: PeerTransport?
     public var remoteExecutable: String
     public var repositories: [String]?
     public var appliedRenames: [UUID]?
@@ -41,7 +46,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var syncCheckouts: Bool?
 
     public init(root: String, machine: String, peer: String, remoteRoot: String,
-                remoteExecutable: String = Configuration.defaultRemoteExecutable,
+                remoteExecutable: String = Configuration.defaultRemoteExecutable, transport: PeerTransport? = nil,
                 repositories: [String]? = nil, remoteMachine: String? = nil, remoteDisplayName: String? = nil,
                 remoteState: String? = nil, remoteReceiveOnly: Bool? = nil,
                 syncCheckouts: Bool? = nil, appliedRenames: [UUID]? = nil) {
@@ -49,6 +54,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         self.machine = machine
         self.peer = peer
         self.remoteRoot = remoteRoot
+        self.transport = transport
         self.remoteExecutable = remoteExecutable
         self.repositories = repositories
         self.remoteMachine = remoteMachine
@@ -178,6 +184,7 @@ public struct SyncHost: Codable, Equatable, Identifiable, Sendable {
     public var displayName: String?
     public var peer: String
     public var root: String
+    public var transport: PeerTransport?
     public var executable: String
     public var hardware: HostHardware?
 

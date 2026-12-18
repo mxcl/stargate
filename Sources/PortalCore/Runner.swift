@@ -127,7 +127,6 @@ public enum Runner {
             let records = try ProjectRename.records(in: configuration.expandedRoot)
             try configuration.applyRenames(records)
             let process = Process(), input = Pipe(), output = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
             let isBackup = configuration.remoteReceiveOnly == true
             do {
                 if isBackup {
@@ -145,13 +144,12 @@ public enum Runner {
                 }
                 if !isBackup, let remoteState = configuration.remoteState { arguments += ["--state", remoteState] }
                 if !isBackup, configuration.syncCheckouts == true { arguments.append("--sync-checkouts") }
-                let command = remoteCommand(configuration.remoteExecutable, arguments)
-                process.arguments = ["-T", "--", configuration.peer, command]
+                try configurePeer(process, configuration, arguments: arguments, streaming: true)
                 process.standardInput = input
                 process.standardOutput = output
                 process.standardError = FileHandle.standardError
                 try process.run()
-                logger("SSH connected to \(configuration.peer)")
+                logger("\(configuration.transport == .tailscale ? "Tailscale" : "SSH") connecting to \(configuration.peer)")
                 let session = try SyncSession(
                     root: configuration.expandedRoot, machine: configuration.machine,
                     input: output.fileHandleForReading, output: input.fileHandleForWriting,
@@ -389,11 +387,7 @@ public enum Runner {
     private static func runRemote(_ configuration: Configuration, arguments: [String],
                                   failure: String, input: FileHandle? = nil) throws -> Data {
         let process = Process(), output = Pipe(), error = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = [
-            "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-T", "--",
-            configuration.peer, remoteCommand(configuration.remoteExecutable, arguments),
-        ]
+        try configurePeer(process, configuration, arguments: arguments)
         process.standardOutput = output
         process.standardError = error
         if let input { process.standardInput = input }
@@ -425,12 +419,7 @@ public enum Runner {
         -> (Process, FileHandle, FileHandle, Pipe) {
         try configuration.validate()
         let process = Process(), input = Pipe(), output = Pipe(), error = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = [
-            "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-T", "--",
-            configuration.peer,
-            remoteCommand(configuration.remoteExecutable, ["relay-backup-control"]),
-        ]
+        try configurePeer(process, configuration, arguments: ["relay-backup-control"])
         process.standardInput = input
         process.standardOutput = output
         process.standardError = error
@@ -493,6 +482,35 @@ public enum Runner {
 
     private static func shellQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    // Legacy hosts keep their SSH settings. A failed direct connection must
+    // never change transport or send the request to a fallback destination.
+    static func configurePeer(_ process: Process, _ config: Configuration, arguments: [String],
+                              streaming: Bool = false, watching: Bool = false) throws {
+        switch config.transport ?? .ssh {
+        case .tailscale:
+            guard config.remoteState == nil else {
+                throw SyncError.invalidConfiguration("Set the state path on the receiving Tailscale host.")
+            }
+            guard let executable = Bundle.main.executableURL else {
+                throw SyncError.invalidConfiguration("Cannot locate Stargate transport")
+            }
+            var parent = executable.deletingLastPathComponent()
+            while parent.path != "/" {
+                if parent.pathExtension == "app" && parent.lastPathComponent != "Portal Menu Helper.app" { break }
+                parent.deleteLastPathComponent()
+            }
+            let base = parent.path == "/" ? executable.deletingLastPathComponent()
+                : parent.appendingPathComponent("Contents/Helpers")
+            process.executableURL = base.appendingPathComponent("stargate-link")
+            process.arguments = ["connect", config.peer] + arguments
+        case .ssh:
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            var options = streaming ? [] : ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+            if watching { options += ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=2"] }
+            process.arguments = options + ["-T", "--", config.peer, remoteCommand(config.remoteExecutable, arguments)]
+        }
     }
 
     static func remoteCommand(_ executable: String, _ arguments: [String]) -> String {

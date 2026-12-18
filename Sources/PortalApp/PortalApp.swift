@@ -1834,7 +1834,7 @@ final class AppModel: ObservableObject {
     private nonisolated static func remoteConfiguration(_ host: SyncHost, in app: AppConfiguration,
                                                         receiveOnly: Bool = false) -> Configuration {
         Configuration(root: app.root, machine: app.machine, peer: host.peer,
-                      remoteRoot: receiveOnly ? "" : host.root, remoteExecutable: host.executable,
+                      remoteRoot: receiveOnly ? "" : host.root, remoteExecutable: host.executable, transport: host.transport,
                       remoteMachine: host.machine, remoteReceiveOnly: receiveOnly ? true : nil)
     }
 
