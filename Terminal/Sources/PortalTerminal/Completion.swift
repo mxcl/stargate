@@ -81,27 +81,8 @@ struct CompletionSuggestion {
     }
 }
 
-private struct BridgePathCompletionRequest: Encodable {
-    let cwd: String
-    let prefix: String
-    let foldersOnly: Bool
-}
-
 private struct BridgeCommandCompletionRequest: Encodable {
     let prefix: String
-}
-
-private struct BridgeGeneratorRequest: Encodable {
-    struct EnvironmentPair: Encodable {
-        let key: String
-        let value: String
-    }
-
-    let commandLine: String
-    let cwd: String
-    let environment: [EnvironmentPair]
-    let timeoutMs: Int
-    let outputLimit: Int
 }
 
 private struct BridgeHistoryQueryRequest: Encodable {
@@ -128,12 +109,6 @@ private struct BridgeCompletionSuggestion: Decodable {
     let source: String
     let isExecutable: Bool
     let lastUsedMs: UInt64?
-}
-
-private struct BridgeGeneratorOutput: Decodable {
-    let stdout: String
-    let stderr: String
-    let status: Int32
 }
 
 final class CompletionCancellation: @unchecked Sendable {
@@ -1080,8 +1055,9 @@ final class PortalCompletionEngine: @unchecked Sendable {
                     timeout: timeout
                 )
             case .sshHost(let hostID):
-                return try PtySession.runSSHBridgeSubcommand(
-                    hostID: hostID,
+                // Store remote recall locally, isolated by Stargate host UUID.
+                return try PtySession.runLocalBridgeSubcommand(
+                    historyHost: hostID,
                     arguments: [operation.rawValue],
                     input: input,
                     timeout: timeout
@@ -1543,21 +1519,9 @@ final class PortalCompletionEngine: @unchecked Sendable {
                 response.suggestions.map { ($0.displayText, $0.source) },
                 uniquingKeysWith: { first, _ in first }
             )
-        case .sshHost(let hostID):
-            let request = BridgeCommandCompletionRequest(prefix: "")
-            guard let response: BridgeCompletionResponse = runBridgeJSON(
-                hostID: hostID,
-                subcommand: "complete-commands",
-                request: request,
-                timeout: 2
-            ) else {
-                return [:]
-            }
-            var sources: [String: String] = [:]
-            for suggestion in response.suggestions where sources[suggestion.displayText] == nil {
-                sources[suggestion.displayText] = suggestion.source
-            }
-            return sources
+        case .sshHost:
+            // Never substitute this Mac's PATH for the remote shell's.
+            return [:]
         }
     }
 
@@ -1581,14 +1545,12 @@ final class PortalCompletionEngine: @unchecked Sendable {
                 }
             }
         case .sshHost(let hostID):
-            return remotePathSuggestionPayloads(
+            return remotePathSuggestions(
                 hostID: hostID,
                 prefix: prefix,
                 cwd: request.cwd,
                 foldersOnly: false
             )
-            .filter { $0.kind == "folder" || $0.isExecutable }
-            .map(completionSuggestion)
         }
     }
 
@@ -1597,13 +1559,12 @@ final class PortalCompletionEngine: @unchecked Sendable {
         case .local:
             return localPathSuggestions(prefix: prefix, cwd: request.cwd, foldersOnly: foldersOnly)
         case .sshHost(let hostID):
-            return remotePathSuggestionPayloads(
+            return remotePathSuggestions(
                 hostID: hostID,
                 prefix: prefix,
                 cwd: request.cwd,
                 foldersOnly: foldersOnly
             )
-            .map(completionSuggestion)
         }
     }
 
@@ -1665,77 +1626,23 @@ final class PortalCompletionEngine: @unchecked Sendable {
         return suggestions
     }
 
-    private func remotePathSuggestionPayloads(
-        hostID: String,
-        prefix: String,
-        cwd: String,
-        foldersOnly: Bool
-    ) -> [BridgeCompletionSuggestion] {
-        guard !isRemotePathPrefix(prefix) else {
-            return []
-        }
-
-        let request = BridgePathCompletionRequest(cwd: cwd, prefix: prefix, foldersOnly: foldersOnly)
-        guard let response: BridgeCompletionResponse = runBridgeJSON(
-            hostID: hostID,
-            subcommand: "complete-path",
-            request: request,
-            timeout: 2
-        ) else {
-            return []
-        }
-        return response.suggestions
-    }
-
-    private func completionSuggestion(from bridge: BridgeCompletionSuggestion) -> CompletionSuggestion {
-        CompletionSuggestion(
-            displayText: bridge.displayText,
-            insertText: bridge.insertText,
-            description: bridge.description,
-            kind: completionKind(from: bridge.kind),
-            priority: bridge.priority,
-            source: bridge.source,
-            lastUsedAt: bridge.lastUsedMs.map { Date(timeIntervalSince1970: TimeInterval($0) / 1_000) }
-        )
-    }
-
-    private func completionKind(from value: String) -> CompletionSuggestion.Kind {
-        switch value {
-        case "history":
-            return .history
-        case "command":
-            return .command
-        case "subcommand":
-            return .subcommand
-        case "option":
-            return .option
-        case "folder":
-            return .folder
-        case "file":
-            return .file
-        default:
-            return .argument
-        }
-    }
-
-    private func runBridgeJSON<Request: Encodable, Response: Decodable>(
-        hostID: String,
-        subcommand: String,
-        request: Request,
-        timeout: TimeInterval
-    ) -> Response? {
-        do {
-            let input = try JSONEncoder().encode(request)
-            let output = try PtySession.runSSHBridgeSubcommand(
-                hostID: hostID,
-                arguments: [subcommand],
-                input: input,
-                timeout: timeout
-            )
-            return try JSONDecoder().decode(Response.self, from: output)
-        } catch {
-            return nil
-        }
+    private func remotePathSuggestions(hostID: String, prefix: String, cwd: String,
+                                       foldersOnly: Bool) -> [CompletionSuggestion] {
+        guard !isRemotePathPrefix(prefix) else { return [] }
+        let part = prefix.hasSuffix("/") ? prefix : (prefix as NSString).deletingLastPathComponent
+        let directory = part.hasPrefix("/") || part == "~" || part.hasPrefix("~/")
+            ? part : (cwd as NSString).appendingPathComponent(part)
+        let stem = prefix.hasSuffix("/") ? "" : (prefix as NSString).lastPathComponent
+        guard let entries = try? PtySession.directoryEntries(hostID: hostID, path: directory,
+                                                              prefix: stem, files: !foldersOnly) else { return [] }
+        return entries.filter { stem.hasPrefix(".") || !$0.name.hasPrefix(".") }
+            .prefix(Self.maxPathSuggestionCandidates).map { entry in
+                let folder = entry.file != true
+                let name = entry.name + (folder ? "/" : "")
+                return CompletionSuggestion(displayText: name,
+                    insertText: pathInsertValue(prefix: prefix, suggestionName: name, isDirectory: folder),
+                    description: nil, kind: folder ? .folder : .file, priority: folder ? 60 : 55, source: directory)
+            }
     }
 
     private func pathInsertValue(prefix: String, suggestionName: String, isDirectory: Bool) -> String {
@@ -2464,15 +2371,9 @@ enum ShellCommandRunner {
                 timeout: timeout,
                 outputLimit: outputLimit
             )
-        case .sshHost(let hostID):
-            return runRemoteShell(
-                hostID: hostID,
-                commandLine: commandLine,
-                cwd: cwd,
-                environment: environment,
-                timeout: timeout,
-                outputLimit: outputLimit
-            )
+        case .sshHost:
+            // Rex does not offer out-of-band shell execution for Fig generators.
+            return nil
         }
     }
 
@@ -2519,38 +2420,6 @@ enum ShellCommandRunner {
             stderr: stderrCapture.finish(),
             status: process.terminationStatus
         )
-    }
-
-    private static func runRemoteShell(
-        hostID: String,
-        commandLine: String,
-        cwd: String,
-        environment: [String: String],
-        timeout: TimeInterval,
-        outputLimit: Int
-    ) -> Output? {
-        let request = BridgeGeneratorRequest(
-            commandLine: commandLine,
-            cwd: cwd,
-            environment: environment
-                .sorted { $0.key < $1.key }
-                .map { BridgeGeneratorRequest.EnvironmentPair(key: $0.key, value: $0.value) },
-            timeoutMs: Int((timeout * 1000).rounded()),
-            outputLimit: outputLimit
-        )
-        do {
-            let input = try JSONEncoder().encode(request)
-            let output = try PtySession.runSSHBridgeSubcommand(
-                hostID: hostID,
-                arguments: ["run-generator"],
-                input: input,
-                timeout: min(max(timeout + 1, 2), 16)
-            )
-            let decoded = try JSONDecoder().decode(BridgeGeneratorOutput.self, from: output)
-            return Output(stdout: decoded.stdout, stderr: decoded.stderr, status: decoded.status)
-        } catch {
-            return nil
-        }
     }
 
     private static func shellPrelude(environment: [String: String]) -> String {

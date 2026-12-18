@@ -57,9 +57,9 @@ struct RexStreamTests {
             let fields = entry.components(separatedBy: ":")
             try #require(fields.count == 3)
             let host = TerminalHost(id: UUID().uuidString, name: fields[0], peer: fields[0],
-                                    helperPath: "", directory: fields[1])
-            PtySession.configureSSHHosts([host])
-            defer { PtySession.configureSSHHosts([]) }
+                                    directory: fields[1])
+            PtySession.configureHosts([host])
+            defer { PtySession.configureHosts([]) }
             let ref = SessionRef(location: .sshHost(host.id), sessionID: UUID().uuidString)
             func open(_ create: Bool, _ log: Log) async throws -> PtySession {
                 let session = PtySession(sessionRef: ref, streamHelper: helper)
@@ -81,6 +81,9 @@ struct RexStreamTests {
             let remote = try #require(target.remote)
             #expect(try !RexClient.sessionIDs().contains(target.session))
             #expect(try RexClient.sessionIDs(endpoint: remote.endpoint).contains(target.session))
+            let entries = try PtySession.directoryEntries(hostID: host.id, path: "/bin", prefix: "sh", files: true)
+            #expect(entries.contains { $0.name == "sh" && $0.file == true })
+            #expect(try PtySession.listSessions(location: ref.location).contains { $0.sessionID == ref.sessionID })
             session.writeEnvelope(PortalCommandEnvelope.shellBootstrapScript)
             try await log.wait(for: "\u{1b}]133;R;\u{7}")
             session.writeCommand(#"saved_pid=$$; echo "REMOTE-$(uname -s)-$PWD"; false"#)
@@ -90,6 +93,14 @@ struct RexStreamTests {
             session.writeCommand("stty size")
             try await log.wait(for: "43 131")
             try await log.wait(for: "\u{1b}]133;D;0\u{7}")
+            let events = Log()
+            session.onConnectionChange = { events.append($0 ? "up" : "down ") }
+            let pid = try #require(session.streamPID)
+            #expect(kill(pid, SIGTERM) == 0)
+            try await events.wait(for: "down up")
+            session.writeCommand("echo RECONNECTED-$(uname -s)")
+            try await log.wait(for: "RECONNECTED-\(fields[2])")
+            try await log.wait(for: "\u{1b}]133;D;0\u{7}", count: 2)
             session.stop()
             let restored = Log()
             let reopened = try await open(false, restored)

@@ -4,19 +4,17 @@ import CryptoKit
 import Combine
 import SwiftUI
 
-/// SSH uses the user's normal configuration, agent, and known_hosts database.
+/// The peer name identifies a direct host in Rex.
 public struct TerminalHost: Equatable, Sendable {
     public let id: String
     public let name: String
     public let peer: String
-    public let helperPath: String
     public let directory: String
 
-    public init(id: String, name: String, peer: String, helperPath: String, directory: String) {
+    public init(id: String, name: String, peer: String, directory: String) {
         self.id = id
         self.name = name
         self.peer = peer
-        self.helperPath = helperPath
         self.directory = directory
     }
 }
@@ -40,6 +38,13 @@ public struct ProjectTerminalCommand: Identifiable, Sendable {
 /// Owns project terminals for the lifetime of the app, including while another pane is visible.
 @MainActor
 public final class TerminalWorkspace: ObservableObject {
+    /// Reuse the project observer instead of launching a separate Git command per terminal.
+    public func updateGitStatus(hostID: String, projects: [String: (String, Bool, Int, Int)]) {
+        GitDirectoryStateProvider.updateProjects(host: hostID, projects: projects.mapValues {
+            .init(branch: $0.0, isDirty: $0.1, insertions: $0.2, deletions: $0.3)
+        })
+    }
+
     public enum Activity { case running, unviewed }
     @Published public private(set) var projectActivities: [String: Activity] = [:]
     public enum TerminalState { case active, waiting }
@@ -199,7 +204,7 @@ public final class TerminalWorkspace: ObservableObject {
 
     private func openWindow(directory: URL, command: String? = nil, hosts: [TerminalHost], hostID: String?,
                             skipsSessionPicker: Bool = false, restoredSession: SessionCatalog.Record? = nil, tabbedWith parent: NSWindow? = nil) {
-        PtySession.configureSSHHosts(hosts)
+        PtySession.configureHosts(hosts)
         let controller = TerminalViewController(restoresPersistedWindow: false, initialDirectory: directory,
             initialHostID: hostID, standalone: true, skipsSessionPicker: skipsSessionPicker, launchCommand: command, sessionHosts: hosts,
             restoredSession: restoredSession)
@@ -303,7 +308,7 @@ public final class TerminalWorkspace: ObservableObject {
     }
 
     fileprivate func controller(project: String, directory: URL, hosts: [TerminalHost], host: TerminalHost?, activates: Bool = true) -> TerminalViewController {
-        PtySession.configureSSHHosts(hosts)
+        PtySession.configureHosts(hosts)
         let path = (host?.id ?? "local") + ":" + directory.standardizedFileURL.path
         if let controller = controllers[path] {
             if activates { activeController = controller }
@@ -468,7 +473,7 @@ private struct EmbeddedTerminal: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ controller: NSViewController, context: Context) {
-        PtySession.configureSSHHosts(hosts)
+        PtySession.configureHosts(hosts)
         (controller as? TerminalViewController)?.toolbarInset = toolbarInset
     }
 }

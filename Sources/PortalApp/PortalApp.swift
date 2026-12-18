@@ -445,9 +445,6 @@ final class AppModel: ObservableObject {
     var terminalHosts: [TerminalHost] {
         configuration.hosts.map { host in
             TerminalHost(id: host.id.uuidString, name: host.name, peer: host.peer,
-                         helperPath: host.executable.hasPrefix("/Applications/")
-                            ? "/Applications/Stargate.app/Contents/Helpers/portal-completions"
-                            : "~/.local/lib/stargate/portal-completions",
                          directory: host.root)
         }
     }
@@ -744,6 +741,19 @@ final class AppModel: ObservableObject {
             return observedProjects[id]?[name]?.revision != snapshot.observedProjects[id]?[name]?.revision
                 || projectObservationErrors[id.uuidString] != snapshot.projectObservationErrors[id.uuidString]
         })
+        for host in snapshot.configuration.hosts {
+            let observed = snapshot.observedProjects[host.id] ?? [:]
+            var summaries: [String: (String, Bool, Int, Int)] = [:]
+            for (name, state) in observed {
+                guard let branch = state.snapshot.head else { continue }
+                let changes = state.snapshot.workingChanges
+                let files = changes?.files ?? []
+                summaries[(host.root as NSString).appendingPathComponent(name)] = (
+                    branch, changes?.isEmpty == false,
+                    files.reduce(0) { $0 + ($1.additions ?? 0) }, files.reduce(0) { $0 + ($1.deletions ?? 0) })
+            }
+            terminals.updateGitStatus(hostID: host.id.uuidString, projects: summaries)
+        }
         observedProjects = snapshot.observedProjects
         projectObservationErrors = snapshot.projectObservationErrors
         if configuration != snapshot.configuration { configuration = snapshot.configuration }

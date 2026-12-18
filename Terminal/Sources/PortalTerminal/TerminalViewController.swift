@@ -6049,9 +6049,9 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         case .local:
             return nil
         case .sshHost(let hostID):
-            guard let host = PtySession.loadSSHHosts().hosts.first(where: { $0.id == hostID })
+            guard let host = PtySession.configuredHost(hostID)
             else { return nil }
-            return host.hostname.isEmpty ? host.alias : host.hostname
+            return host.peer.isEmpty ? host.name : host.peer
         }
     }
 
@@ -6572,13 +6572,6 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         shellPath: String? = nil
     ) {
         let isRemoteSession = tab.sessionRef.location != .local
-        let isSSHSession: Bool
-        if case .sshHost = tab.sessionRef.location {
-            isSSHSession = true
-        } else {
-            isSSHSession = false
-        }
-
         let shell = shellPath ?? (isRemoteSession
             ? "/bin/bash"
             : ProcessInfo.processInfo.environment["SHELL"].flatMap {
@@ -6595,7 +6588,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
             export LC_TERMINAL=Portal
             export LC_TERMINAL_VERSION=\(shellQuote(appVersion))
             export __CFBundleIdentifier=\(shellQuote(bundleIdentifier))
-            \(isSSHSession ? Self.remoteCodeFunctionScript : "")
+            \(isRemoteSession ? Self.remoteCodeFunctionScript : "")
             cd \(shellQuote(workingDirectory.path))
             \(PortalCommandEnvelope.inputSetupScript)
             PROMPT=''
@@ -7430,12 +7423,12 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         return path
     }
 
-    private func sshHost(for location: SessionLocation) -> SSHHostRecord? {
+    private func sshHost(for location: SessionLocation) -> TerminalHost? {
         guard case .sshHost(let hostID) = location else { return nil }
-        return PtySession.loadSSHHosts().hosts.first { $0.id == hostID }
+        return PtySession.configuredHost(hostID)
     }
 
-    private func vscodeRemoteURI(kind: String, host: SSHHostRecord, path: String) -> String? {
+    private func vscodeRemoteURI(kind: String, host: TerminalHost, path: String) -> String? {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "%?#")
         guard kind == "file" || kind == "folder",
@@ -7444,7 +7437,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
             return nil
         }
         let absolutePath = encodedPath.hasPrefix("/") ? encodedPath : "/" + encodedPath
-        let hostname = host.hostname.isEmpty ? host.alias : host.hostname
+        let hostname = host.peer.isEmpty ? host.name : host.peer
         return "vscode-remote://ssh-remote+\(hostname)\(absolutePath)"
     }
 

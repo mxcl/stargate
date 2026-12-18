@@ -14,7 +14,7 @@ public struct AgentTerminal: NSViewControllerRepresentable {
     }
 
     public func makeNSViewController(context: Context) -> NSViewController {
-        PtySession.configureSSHHosts(hosts)
+        PtySession.configureHosts(hosts)
         let ref = SessionRef(location: hostID.map(SessionLocation.sshHost) ?? .local, sessionID: sessionID)
         let record = SessionCatalog.Record(sessionRef: ref, sessionID: sessionID, title: "Codex", cwd: "/",
             windowID: nil, createdAt: nil, commandCount: 1, runningCommand: "codex", commandHistory: ["codex"])
@@ -23,7 +23,7 @@ public struct AgentTerminal: NSViewControllerRepresentable {
     }
 
     public func updateNSViewController(_ controller: NSViewController, context: Context) {
-        PtySession.configureSSHHosts(hosts)
+        PtySession.configureHosts(hosts)
     }
 
     public func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: NSViewController, context: Context) -> CGSize? {

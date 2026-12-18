@@ -720,16 +720,20 @@ Output parsing and replay live in `TerminalOutputProcessor`; rendering does not
 implement transport or session ownership. Portal's phone/iCloud relay, launcher
 and updater are not included. The original Portal repository remains independent.
 
-The local Rex daemon owns PTYs. Stargate records session and block IDs and
-streams terminal output over the local Rex data socket. The Swift control
+The Rex daemon on the selected host owns PTYs. Stargate records session and block IDs and
+streams terminal output over a local Unix socket or a direct Tailscale WebSocket. The Swift control
 connection sends input and resizes. OSC 133 markers identify command boundaries.
 A private local journal preserves those markers across cold attachments. A fresh
 Rex screen snapshot alone cannot recover them. A local status file reconciles
-commands completed while detached. SSH commands have no local status file.
+commands completed while detached. Remote commands have no local status file.
 
-Remote project tabs run OpenSSH inside a local Rex PTY. They require existing
-host keys and noninteractive authentication. Reattachment validates the saved
-host ID. Agent runs have separate bindings and never appear in the shell picker.
+For remote projects the SSH alias selects a case-insensitive Rex label.
+Only direct tailnet endpoints are eligible. Stargate pins the endpoint and
+Rex host UUID to each binding. It scopes control, streaming, inventory and
+cleanup to that daemon. A missing host or an incompatible identity fails
+the attachment without sending commands elsewhere. The catalog retains its
+old sshHost key for compatibility. The terminal uses the existing project
+observer for Git information. The sync transport is independent of Rex.
 
 ## Backup inventory refresh
 

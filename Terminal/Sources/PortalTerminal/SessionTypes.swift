@@ -1,23 +1,9 @@
 #if os(macOS)
 import Foundation
 
-struct SSHHostRecord: Codable, Equatable, Sendable {
-    var id: String
-    var alias: String
-    var hostname: String
-    var user: String
-    var port: Int
-    var remoteHelperPath: String
-    var directory: String = "/"
-    var enrolled: Bool
-}
-
-struct StoredSSHHosts: Codable, Sendable {
-    var hosts: [SSHHostRecord]
-}
-
 enum SessionLocation: Codable, Hashable, Sendable {
     case local
+    // Keep the catalog key stable across the SSH to Rex migration.
     case sshHost(String)
 
     var rexHostID: String? {

@@ -104,6 +104,9 @@ final class PtySession {
             _ = try connection.request("resize", ["rows": Int(geometry.rows), "columns": Int(geometry.cols)])
         }
         let history = try journal?.read() ?? ""
+        if let host = target.hostID, let remote = target.remote {
+            Self.hostsLock.withLock { Self.attached[target.id] = (host, target.block, remote.endpoint) }
+        }
         client = connection
         stream = channel
         if RexJournal.unfinished(history) {
@@ -146,9 +149,7 @@ final class PtySession {
                 try self.connect(binding, replay: false)
                 DispatchQueue.main.async { [weak self] in self?.onConnectionChange?(true) }
             } catch {
-                if (try? binding.remote?.validate()) != nil || binding.remote == nil,
-                   let live = try? RexClient.sessionIDs(endpoint: binding.remote?.endpoint),
-                   !live.contains(binding.session) || (try? binding.blocks().contains(binding.block)) == false {
+                if (try? binding.isGone()) == true {
                     binding.forget()
                     self.finish()
                     DispatchQueue.main.async { [weak self] in self?.onExit?(-1) }
@@ -294,6 +295,9 @@ final class PtySession {
     }
 
     private func finish() {
+        if let binding, binding.remote != nil {
+            _ = Self.hostsLock.withLock { Self.attached.removeValue(forKey: binding.id) }
+        }
         stopped = true
         stream = nil
         client = nil
@@ -321,8 +325,8 @@ final class PtySession {
     }
 
     private static func resolveRemote(_ id: String) throws -> RexRemote {
-        let host = try sshHostRecord(id: id)
-        return try RexRemote.resolve(peer: host.hostname)
+        guard let host = configuredHost(id) else { throw RexError("Unknown terminal host") }
+        return try RexRemote.resolve(peer: host.peer)
     }
 
     static func killDetachedSession(sessionRef: SessionRef) throws {
@@ -341,23 +345,8 @@ final class PtySession {
         return process
     }
 
-    static func runSSHBridgeSubcommand(
-        hostID: String,
-        arguments: [String],
-        input: Data,
-        timeout: TimeInterval = 5
-    ) throws -> Data {
-        let host = try sshHostRecord(id: hostID)
-        let process = makeSSHBridgeProcess(host: host, batchMode: true, arguments: arguments)
-        let inputPipe = Pipe()
-        process.standardInput = inputPipe
-        let output = try runProcess(process, timeout: timeout)
-        try writeAll(input, to: inputPipe.fileHandleForWriting.fileDescriptor)
-        try inputPipe.fileHandleForWriting.close()
-        return try output()
-    }
-
     static func runLocalBridgeSubcommand(
+        historyHost: String? = nil,
         arguments: [String],
         input: Data,
         timeout: TimeInterval = 5
@@ -368,6 +357,15 @@ final class PtySession {
                 code: Int(ENOENT),
                 userInfo: [NSLocalizedDescriptionKey: "Completion helper was not found"]
             )
+        }
+        if let historyHost {
+            guard let id = UUID(uuidString: historyHost) else { throw RexError("Invalid history host") }
+            let file = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/\(RexBinding.storageName)/Terminal")
+                .appendingPathComponent("history-\(id.uuidString).json")
+            var env = ProcessInfo.processInfo.environment
+            env["REX_PORTAL_TERMINAL_HISTORY_PATH"] = file.path
+            process.environment = env
         }
         process.arguments = arguments
         let inputPipe = Pipe()
@@ -398,7 +396,7 @@ final class PtySession {
                 throw NSError(
                     domain: NSPOSIXErrorDomain,
                     code: Int(ETIMEDOUT),
-                    userInfo: [NSLocalizedDescriptionKey: "SSH command timed out"]
+                    userInfo: [NSLocalizedDescriptionKey: "Completion helper timed out"]
                 )
             }
             if process.terminationStatus != 0 {
@@ -406,7 +404,7 @@ final class PtySession {
                 throw NSError(
                     domain: NSPOSIXErrorDomain,
                     code: Int(process.terminationStatus),
-                    userInfo: [NSLocalizedDescriptionKey: errorText.isEmpty ? "SSH command failed" : errorText]
+                    userInfo: [NSLocalizedDescriptionKey: errorText.isEmpty ? "Completion helper failed" : errorText]
                 )
             }
             return output
@@ -443,97 +441,28 @@ final class PtySession {
         }
     }
 
-    private static func sshHostRecord(id: String) throws -> SSHHostRecord {
-        let stored = loadSSHHosts()
-        if let host = stored.hosts.first(where: { $0.id == id }) {
-            return host
-        }
-        throw NSError(
-            domain: NSPOSIXErrorDomain,
-            code: Int(ENOENT),
-            userInfo: [NSLocalizedDescriptionKey: "SSH host is not configured"]
-        )
+    // list_dir uses an explicit block on the same server, never Rex's focused tab.
+    private static var attached: [String: (hostID: String, block: String, endpoint: String)] = [:]
+
+    static func directoryEntries(hostID: String, path: String, prefix: String, files: Bool) throws -> [RexDirectoryEntry] {
+        let binding = hostsLock.withLock { attached.values.first { $0.hostID == hostID } }
+        guard let binding else { return [] }
+        let options = try JSONSerialization.data(withJSONObject: ["path": path, "prefix": prefix, "files": files])
+        let result = try RexClient.run(["block", "call", "-b", binding.block, "list_dir",
+                                        String(decoding: options, as: UTF8.self)], endpoint: binding.endpoint)
+        struct Directory: Decodable { let entries: [RexDirectoryEntry]? }
+        return try JSONDecoder().decode(Directory.self, from: result).entries ?? []
     }
 
     private static let hostsLock = NSLock()
-    private static var configuredHosts: [SSHHostRecord] = []
+    private static var configuredHosts: [TerminalHost] = []
 
-    static func configureSSHHosts(_ hosts: [TerminalHost]) {
-        hostsLock.withLock {
-            configuredHosts = hosts.filter { !$0.peer.isEmpty && !$0.peer.hasPrefix("-") }.map {
-                SSHHostRecord(id: $0.id, alias: $0.name, hostname: $0.peer, user: "", port: 22,
-                              remoteHelperPath: $0.helperPath, directory: $0.directory, enrolled: true)
-            }
-        }
+    static func configureHosts(_ hosts: [TerminalHost]) {
+        hostsLock.withLock { configuredHosts = hosts }
     }
 
-    static func loadSSHHosts() -> StoredSSHHosts {
-        hostsLock.withLock { StoredSSHHosts(hosts: configuredHosts) }
+    static func configuredHost(_ id: String) -> TerminalHost? {
+        hostsLock.withLock { configuredHosts.first { $0.id == id } }
     }
-
-    private static func makeSSHBridgeProcess(
-        host: SSHHostRecord,
-        batchMode: Bool = false,
-        arguments: [String] = []
-    ) -> Process {
-        makeSSHProcess(
-            host: host,
-            command: shellCommand(execPath: host.remoteHelperPath, arguments: arguments),
-            batchMode: batchMode
-        )
-    }
-
-    private static func makeSSHProcess(host: SSHHostRecord, command: String, batchMode: Bool = false, tty: Bool = false) -> Process {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        var arguments = [tty ? "-tt" : "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                         "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
-        arguments += [
-            "-o", "ControlMaster=no", "-o", "ControlPath=none"
-        ]
-        if batchMode {
-            arguments += [
-                "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=2"
-            ]
-        }
-        if host.port != 22 {
-            arguments += ["-p", String(host.port)]
-        }
-        arguments.append("--")
-        arguments.append(host.user.isEmpty ? host.hostname : "\(host.user)@\(host.hostname)")
-        arguments.append(command)
-        process.arguments = arguments
-        return process
-    }
-
-    private static func shellCommand(execPath: String, arguments: [String] = []) -> String {
-        let argumentText = arguments.map(shellQuote).joined(separator: " ")
-        if argumentText.isEmpty {
-            return "exec \(shellPathExpression(execPath))"
-        }
-        return "exec \(shellPathExpression(execPath)) \(argumentText)"
-    }
-
-    private static func shellQuote(_ value: String) -> String {
-        "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
-    }
-
-    static func shellPathExpression(_ path: String) -> String {
-        if path.hasPrefix("~/") {
-            let relativePath = String(path.dropFirst(2))
-            return "\"$HOME/\(doubleQuoteEscaped(relativePath))\""
-        }
-        return shellQuote(path)
-    }
-
-    private static func doubleQuoteEscaped(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "$", with: "\\$")
-            .replacingOccurrences(of: "`", with: "\\`")
-    }
-
 }
 #endif

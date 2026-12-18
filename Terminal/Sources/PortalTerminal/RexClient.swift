@@ -97,6 +97,13 @@ struct RexBinding: Codable {
         return try JSONDecoder().decode(Inventory.self, from: response).blocks.map(\.block_id)
     }
 
+    func isGone() throws -> Bool {
+        try remote?.validate()
+        let live = try RexClient.sessionIDs(endpoint: remote?.endpoint)
+        if !live.contains(session) { return true }
+        return try !blocks().contains(block)
+    }
+
     func close() throws {
         try remote?.validate()
         // A user can add other panes to the session in Rex. Close only our pane.

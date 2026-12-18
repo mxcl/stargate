@@ -1,6 +1,11 @@
 #if os(macOS)
 import Foundation
 
+struct RexDirectoryEntry: Decodable {
+    let name: String
+    let file: Bool?
+}
+
 /// Pin a tab to a Rex machine, independently of the mutable label in Rex's host list.
 struct RexRemote: Codable, Equatable {
     let endpoint: String

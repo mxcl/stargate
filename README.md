@@ -53,12 +53,24 @@ Rex block binding. Closing a used tab detaches it. Exiting a session closes
 that block. Shell integration changes prompt and input handling, so use
 Stargate for those shells. Command history and output are stored locally.
 
-SSH tabs run OpenSSH in a local Rex session. Configure known hosts and
-noninteractive login first. Remote completions need portal-completions at
-/Applications/Stargate.app/Contents/Helpers/portal-completions on an app host
-or ~/.local/lib/stargate/portal-completions on a headless host. A dropped SSH
-connection can end the remote shell. Output produced while detached may be
-missing. Open agent terminals on the Mac running the job.
+### Remote project shells
+
+Install the matching Rex server on each peer. In Rex, add a direct Tailscale
+endpoint with a label matching the Stargate SSH alias (case insensitive).
+Use the Rex node's HTTPS name ending in .ts.net or its owner-only Tailscale
+IPv4 listener, for example `http://100.64.0.10:7297`. Check with
+`rex hosts check`. No remote Portal helper is required.
+
+New tabs run on the remote Rex daemon. Stargate checks the API build, host
+identity and Tailscale authentication, and saves the endpoint with each tab.
+If the endpoint or machine changes, open a new tab. Legacy SSH tabs remain
+with local Rex and cannot be converted in place. Git replication, backups
+and project observation still use SSH. Agent panes open on the job's Mac.
+
+Stargate uses Rex for remote file suggestions and the project observer for
+Git status. Remote command recall is stored locally per host. Remote PATH
+scanning and shell-based Fig generators are unavailable. Output and exit
+status can be lost if a command finishes during a cold disconnect.
 
 ## Test
 
@@ -72,3 +84,14 @@ REX_PORTAL_INTEGRATION=1 REX_PORTAL_TEST_APP="$PWD/.build/Stargate.app" \
 
 The last command creates temporary Rex sessions. It checks live streaming,
 reconnection, shell identity, history, shared Vim rendering and agent attachment.
+
+
+To test direct remote terminals, supply comma-separated `peer:directory:kernel`
+entries for hosts already registered in Rex. The test uses disposable sessions,
+interrupts its own stream helper and verifies shell reuse across reattachment.
+
+```sh
+REX_REMOTE_HOSTS="build:/tmp:Linux,mac:/tmp:Darwin" \
+REX_REMOTE_HELPER="$PWD/.build/Stargate.app/Contents/Helpers/portal-rex-stream" \
+  swift test --package-path Terminal --filter remoteRex
+```
