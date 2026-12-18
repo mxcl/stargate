@@ -23,9 +23,5 @@ enum TerminalApplication {
         }
     }
 
-    static func open(hostID: String) {
-        open([TerminalLaunchRequest.url(hostID: hostID)])
-    }
-
 }
 #endif

@@ -14,7 +14,7 @@ Copy `.env.example` to `.env`. SQLite creates the database at `DATABASE_PATH`
 GitHub, OAuth, encryption and APNs credentials. Keep the database and environment
 file private; the encryption key must survive deployments. PEM values accept
 literal `\n` separators. Both APNs environments use the fixed topic
-`dev.mxcl.portal.menu-helper`.
+`dev.mxcl.stargate.menu-helper`.
 
 Create a GitHub App with callback `https://YOUR_RELAY_HOST/oauth/hello`, webhook
 `https://YOUR_RELAY_HOST/webhook`, and a setup URL that returns the user to
@@ -77,14 +77,14 @@ OAuth callback requests are excluded from access logging.
 - Database: `/var/lib/gitinuum-relay/gitinuum.sqlite3`.
 
 Canopy's sandbox and production APNs keys include both `dev.mxcl.canopy` and
-`dev.mxcl.portal.menu-helper` for this internal trial. Revoking either shared key
+`dev.mxcl.stargate.menu-helper` for this internal trial. Revoking either shared key
 would affect both apps. The helper has its own App ID and **Portal Menu Helper
 Developer ID** provisioning profile. Install the GitHub App on the repositories
 to track, then connect GitHub in the signed helper. The relay endpoint is built into the app.
 
 ## Connect a Mac
 
-Enable [macOS Push Notifications](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.aps-environment) for App ID `dev.mxcl.portal.menu-helper`. Create a
+Enable [macOS Push Notifications](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.aps-environment) for App ID `dev.mxcl.stargate.menu-helper`. Create a
 matching Developer ID provisioning profile and APNs credentials for its topic.
 Build the app with:
 

@@ -180,7 +180,7 @@ final class MenuBarRuntime: ObservableObject {
     func quitEverything() {
         github.shutdown()
         model.shutdown()
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "dev.mxcl.portal") {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "dev.mxcl.stargate") {
             app.terminate()
         }
         server?.stop()
@@ -308,7 +308,7 @@ private struct StatusMenu: View {
         }
         .keyboardShortcut(runtime.model.globalShortcutEnabled
                           ? KeyboardShortcut("`", modifiers: [.command, .option]) : nil)
-        if SMAppService.loginItem(identifier: "dev.mxcl.portal.menu-helper").status == .requiresApproval {
+        if SMAppService.loginItem(identifier: "dev.mxcl.stargate.menu-helper").status == .requiresApproval {
             Button("Login Items…") { SMAppService.openSystemSettingsLoginItems() }
         }
         Divider()

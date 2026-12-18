@@ -17,6 +17,10 @@ struct PortalApp: App {
     @StateObject private var model: AppModel
 
     init() {
+        if CommandLine.arguments.contains("--check-rex") {
+            do { try RexStartup.check(); print("Rex ready"); exit(0) }
+            catch { print(error.localizedDescription); exit(1) }
+        }
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "migrated-portal-preferences") && !defaults.bool(forKey: "migrated-gitinuum-preferences") {
             if let previous = defaults.persistentDomain(forName: "dev.mxcl.git-sync") {
@@ -302,8 +306,7 @@ final class AppModel: ObservableObject {
 
     private let selectedProjectKey = "selected-project-v2"
     private let loginMigrationKey = "migrated-portal-hub-login-item-v2"
-    private let loginItem = SMAppService.loginItem(identifier: "dev.mxcl.portal.menu-helper")
-    let remoteAccess = RemoteAccessModel()
+    private let loginItem = SMAppService.loginItem(identifier: "dev.mxcl.stargate.menu-helper")
     private var pendingHostDraft: HostDraft?
     private var notificationObserver: NSObjectProtocol?
     private var fetchingSnapshot = false
@@ -326,7 +329,7 @@ final class AppModel: ObservableObject {
         self.sendCommand = sendCommand
         self.windowCacheURL = windowCacheURL ?? (connectToHelper
             ? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("dev.mxcl.portal/project-window-v1.json") : nil)
+                .appendingPathComponent("dev.mxcl.stargate/project-window-v1.json") : nil)
         if let url = self.windowCacheURL,
            let data = try? Data(contentsOf: url),
            let cache = try? JSONDecoder().decode(ProjectWindowCache.self, from: data),
@@ -346,7 +349,6 @@ final class AppModel: ObservableObject {
             refreshProject()
         }
         guard connectToHelper else { return }
-        Task { await remoteAccess.launch() }
         if embeddedHelperURL != nil { migrateLegacyLoginItem() }
         notificationObserver = DistributedNotificationCenter.default().addObserver(
             forName: EngineControlProtocol.changedNotification,
@@ -442,9 +444,8 @@ final class AppModel: ObservableObject {
         configuration.hosts.map { host in
             TerminalHost(id: host.id.uuidString, name: host.name, peer: host.peer,
                          helperPath: host.executable.hasPrefix("/Applications/")
-                            ? URL(fileURLWithPath: host.executable).deletingLastPathComponent()
-                                .deletingLastPathComponent().appendingPathComponent(host.executable.hasSuffix("/portald") ? "Helpers/portal-session-bridge" : "Helpers/gitinuum-session-bridge").path
-                            : (host.executable.hasSuffix("/portald") ? "~/.local/lib/portal/terminal/portal-session-bridge" : "~/.local/lib/gitinuum/terminal/gitinuum-session-bridge"),
+                            ? "/Applications/Stargate.app/Contents/Helpers/portal-completions"
+                            : "~/.local/lib/stargate/portal-completions",
                          directory: host.root)
         }
     }
@@ -1835,7 +1836,7 @@ final class AppModel: ObservableObject {
     private func launchHelper() -> Bool {
         guard let embeddedHelperURL else { return false }
         guard NSRunningApplication.runningApplications(
-            withBundleIdentifier: "dev.mxcl.portal.menu-helper"
+            withBundleIdentifier: "dev.mxcl.stargate.menu-helper"
         ).isEmpty else { return true }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -1847,7 +1848,7 @@ final class AppModel: ObservableObject {
     private func stopRunningHelpers() async {
         _ = try? await EngineClient.send(.prepareForTermination)
         let helpers = NSRunningApplication.runningApplications(
-            withBundleIdentifier: "dev.mxcl.portal.menu-helper"
+            withBundleIdentifier: "dev.mxcl.stargate.menu-helper"
         )
         helpers.forEach { $0.terminate() }
         for _ in 0..<20 {
@@ -3062,8 +3063,6 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            RemoteAccessSettings(model: model.remoteAccess)
-                .tabItem { Label("Remote Access", systemImage: "network") }
             Form {
                 Section("This Mac") {
                     LabeledContent("Projects folder") {

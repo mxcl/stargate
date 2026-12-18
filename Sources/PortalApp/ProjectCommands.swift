@@ -100,7 +100,7 @@ struct ProjectTerminalCommands: Commands {
                          enabled: enabled ?? false,
                          hosts: model?.terminalHosts ?? [],
                          newWindow: { TerminalApplication.open() },
-                         newSSHWindow: { TerminalApplication.open(hostID: $0.id) },
+                         newSSHWindow: { workspace.newWindow(directory: URL(fileURLWithPath: $0.directory), hosts: model?.terminalHosts ?? [], hostID: $0.id) },
                          nextProjectTerminal: model.flatMap { model in
                              model.projectTerminalSources.isEmpty ? nil : { model.showNextProjectTerminal() }
                          })

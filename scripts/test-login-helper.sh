@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 app=${1:-/Applications/Stargate.app}
-service="gui/$(id -u)/dev.mxcl.portal.menu-helper"
+service="gui/$(id -u)/dev.mxcl.stargate.menu-helper"
 registration=$(launchctl print "$service")
 pid=$(printf '%s\n' "$registration" | awk '/^[[:space:]]*pid = / { print $3 }')
 test -n "$pid"

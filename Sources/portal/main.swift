@@ -15,7 +15,7 @@ if let first = arguments.first, ["help", "--help", "-h"].contains(first) {
     exit(0)
 }
 
-guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.mxcl.portal") else {
+guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.mxcl.stargate") else {
     FileHandle.standardError.write(Data("portal: Install and open Stargate.app first.\n".utf8))
     exit(1)
 }

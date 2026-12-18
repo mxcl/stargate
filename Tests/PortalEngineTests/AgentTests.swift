@@ -41,7 +41,5 @@ func agentIdentity() {
     #expect(id != AgentState.sessionID(user: 2, repository: "a/b", number: 3))
     #expect(id != AgentState.sessionID(user: 1, repository: "a/b", number: 4))
     #expect(id != AgentState.sessionID(user: 1, repository: "b/a", number: 3))
-    let menu = URL(fileURLWithPath: "/Applications/Stargate.app/Contents/Library/LoginItems/Portal Menu Helper.app")
-    #expect(AgentConsole.bridgeURL(menu: menu).path == "/Applications/Stargate.app/Contents/Helpers/portal-session-bridge")
 }
 #endif

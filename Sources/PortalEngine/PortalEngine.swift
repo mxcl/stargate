@@ -6,8 +6,8 @@ import PortalCore
 
 public enum EngineControlProtocol {
     public static let version = 15
-    public static let showPaletteNotification = Notification.Name("dev.mxcl.portal.show-palette")
-    public static let changedNotification = Notification.Name("dev.mxcl.portal.engine-changed")
+    public static let showPaletteNotification = Notification.Name("dev.mxcl.stargate.show-palette")
+    public static let changedNotification = Notification.Name("dev.mxcl.stargate.engine-changed")
     public static var socketURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Portal/Sync/engine-control.sock")

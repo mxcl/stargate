@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import PortalCore
+import PortalTerminal
 
 /// The broker owns GitHub access. The session daemon owns the PTY and Codex, even
 /// when no Hub is attached. Only structured decisions cross back to the broker.
@@ -12,16 +13,9 @@ public final class AgentConsole: Sendable {
     }
 
     private let directory: URL
-    private let bridge = Process()
     private static let marker = "PORTAL_AGENT_CONSOLE"
     private static let options = ["-c", "cli_auth_credentials_store=\"auto\"", "--disable", "shell_tool",
                                   "-c", "web_search=\"disabled\"", "--sandbox", "read-only"]
-
-    static func bridgeURL(menu: URL) -> URL {
-        // Contents/Library/LoginItems/Portal Menu Helper.app
-        menu.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Helpers/portal-session-bridge")
-    }
 
     init(job: AgentClaim, user: Int) throws {
         guard let shell = Bundle.main.executableURL else { throw AgentFailure("Missing menu helper") }
@@ -29,18 +23,10 @@ public final class AgentConsole: Sendable {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("stargate-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                attributes: [.posixPermissions: 0o700])
-        bridge.executableURL = Self.bridgeURL(menu: Bundle.main.bundleURL)
-        let input = Pipe()
-        bridge.standardInput = input
-        bridge.standardOutput = FileHandle.nullDevice
-        let packet = SessionAttachment.encode(version: 2, role: "mac", clientID: UUID().uuidString,
-            sessionID: session, directory: directory.path, shell: shell.path,
-            environment: [Self.marker: directory.lastPathComponent, "TERM": "xterm-256color",
-                          "TERM_PROGRAM": "Portal", "PATH": AgentWorker.search.joined(separator: ":")])
         do {
-            try bridge.run()
-            try input.fileHandleForWriting.write(contentsOf: Data((packet + "\n").utf8))
-            try input.fileHandleForWriting.close()
+            try RexAgentSession.launch(id: session, directory: directory, executable: shell,
+                environment: [Self.marker: directory.lastPathComponent, "TERM_PROGRAM": "Stargate",
+                              "PATH": AgentWorker.search.joined(separator: ":")])
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error
@@ -48,7 +34,6 @@ public final class AgentConsole: Sendable {
     }
 
     func finish() {
-        if bridge.isRunning { bridge.terminate() }
         // Keep the PTY's working directory valid for interactive resume. Only the
         // broker's inputs and outputs are ours to remove.
         for name in ["ready", "prompt", "schema", "answer", "request", "decision", "selection", "failure"] {
@@ -73,9 +58,7 @@ public final class AgentConsole: Sendable {
             if let error = try? String(contentsOf: directory.appendingPathComponent("failure"), encoding: .utf8) {
                 throw AgentFailure(error)
             }
-            if FileManager.default.fileExists(atPath: directory.appendingPathComponent("ready").path) {
-                if bridge.isRunning { bridge.terminate() }
-            } else if Date() > startup {
+            if Date() > startup && !FileManager.default.fileExists(atPath: directory.appendingPathComponent("ready").path) {
                 throw AgentFailure("Could not start the Codex terminal")
             }
             try await Task.sleep(for: .milliseconds(200))
@@ -95,7 +78,7 @@ public final class AgentConsole: Sendable {
         let request = folder.appendingPathComponent("request")
         let output = FileHandle.standardOutput
         func display(_ text: String) { output.write(Data(text.utf8)) }
-        display("\u{1b}]133;C;Y29kZXg=\u{7}Starting Codex…\n")
+        display("Starting Codex…\n")
         do {
             try Data().write(to: folder.appendingPathComponent("ready"))
             let deadline = Date().addingTimeInterval(1500)

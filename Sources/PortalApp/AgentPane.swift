@@ -82,16 +82,14 @@ struct AgentPane: View {
                 }
                 if let job, let state = model.github.agents {
                     if let machine = job.machine {
-                        let host = model.configuration.hosts.first { $0.machine == machine }
-                        if machine == model.configuration.machine || host != nil {
-                            AgentTerminal(sessionID: state.sessionID(for: job),
-                                          hostID: machine == model.configuration.machine ? nil : host?.id.uuidString,
+                        if machine == model.configuration.machine {
+                            AgentTerminal(sessionID: state.sessionID(for: job), hostID: nil,
                                           hosts: model.terminalHosts)
                                 .id(state.sessionID(for: job) + machine)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
                             ContentUnavailableView("Session on \(machine)", systemImage: "desktopcomputer",
-                                description: Text("Add this Mac in Hosts to attach over SSH."))
+                                description: Text("Open Stargate on \(machine) to attach to its local Rex daemon."))
                         }
                     } else {
                         ProgressView("Waiting for an available Mac")

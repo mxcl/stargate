@@ -548,7 +548,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
         Bundle.main.object(forInfoDictionaryKey: "PortalAPNSEnvironment") as? String ?? "production"
     }
     private static var keychainQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.mxcl.portal.github",
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.mxcl.stargate.github",
          kSecAttrAccount as String: "relay-session"]
     }
     private static func readCredential() throws -> Data? {
