@@ -170,3 +170,26 @@ func optionalHostMetadataCompatibility() throws {
     let current = PeerInspection(version: SyncProtocol.version, machine: "new", repositories: [], hardware: .current)
     #expect(try JSONDecoder().decode(PeerInspection.self, from: JSONEncoder().encode(current)) == current)
 }
+
+@Test("Live GitHub HTTPS fetch from an isolated checkout",
+      .enabled(if: ProcessInfo.processInfo.environment["STARGATE_TEST_GITHUB_REPO"] != nil))
+func liveGitHubHTTPSFetch() throws {
+    let env = ProcessInfo.processInfo.environment
+    let slug = try #require(env["STARGATE_TEST_GITHUB_REPO"])
+    let expected = try #require(env["STARGATE_TEST_GITHUB_MAIN"])
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let checkout = root.appendingPathComponent("demo")
+    _ = try Git.run(["init", "-b", "local", checkout.path])
+    _ = try Git.run(["-C", checkout.path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                     "commit", "--no-gpg-sign", "--allow-empty", "-m", "Local work"])
+    let before = try Git.text(["-C", checkout.path, "rev-parse", "HEAD"])
+    let origin = "git@github.com:\(slug).git"
+    _ = try Git.run(["-C", checkout.path, "remote", "add", "origin", origin])
+    let repo = Repository(name: "demo", url: checkout)
+    try repo.fetchGitHub(slug, peerMachines: [])
+    #expect(try Git.text(["-C", checkout.path, "rev-parse", "refs/remotes/origin/main"]) == expected)
+    #expect(try Git.text(["-C", checkout.path, "config", "remote.origin.url"]) == origin)
+    #expect(try Git.text(["-C", checkout.path, "symbolic-ref", "HEAD"]) == "refs/heads/local")
+    #expect(try Git.text(["-C", checkout.path, "rev-parse", "HEAD"]) == before)
+}
