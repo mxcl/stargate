@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/tls"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -109,5 +110,27 @@ func TestStdio(t *testing.T) {
 	err := c.client(y, []string{"check-backup"}, bytes.NewReader([]byte{0, 1, 255}), &out, &diag)
 	if err == nil || !bytes.Equal(out.Bytes(), []byte{0, 1, 255}) || diag.String() != "diagnostic\n" {
 		t.Fatal(err, out, diag)
+	}
+}
+
+func TestWorkerEOFReleasesSession(t *testing.T) {
+	for _, op := range []string{"daemon", "relay-backup", "watch-projects"} {
+		t.Run(op, func(t *testing.T) {
+			x, y := net.Pipe()
+			defer x.Close()
+			defer y.Close()
+			done := make(chan error, 1)
+			go func() { done <- (Config{}).client(y, []string{op}, bytes.NewReader(nil), io.Discard, io.Discard) }()
+			x.SetReadDeadline(time.Now().Add(2 * time.Second))
+			if k, _, err := recv(x); err != nil || k != 'Q' {
+				t.Fatal(k, err)
+			}
+			if _, _, err := recv(x); err != io.EOF {
+				t.Fatalf("expected disconnect, got %v", err)
+			}
+			if err := <-done; err == nil {
+				t.Fatal("disconnect reported as success")
+			}
+		})
 	}
 }

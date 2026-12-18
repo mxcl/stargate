@@ -220,6 +220,13 @@ func (c Config) client(conn net.Conn, args []string, stdin io.Reader, out, diagn
 			conn.Close()
 			return
 		}
+		// Replication and watchers require a live writer for their entire lifetime.
+		// A half-close here would strand the receiving daemon and its state lock.
+		switch args[0] {
+		case "daemon", "relay-backup", "watch-projects":
+			conn.Close()
+			return
+		}
 		if s.send('F', nil) != nil {
 			conn.Close()
 		}
@@ -301,6 +308,7 @@ func (c Config) listen(dir string) error {
 }
 
 func (c Config) dial(dir, alias string, args []string) error {
+	parent := os.Getppid()
 	p, ok := c.Peers[alias]
 	ip, err := netip.ParseAddr(p.IP)
 	if !ok || err != nil || !tailnet.Contains(ip) {
@@ -316,6 +324,24 @@ func (c Config) dial(dir, alias string, args []string) error {
 		return err
 	}
 	defer conn.Close()
+	// A blocked stdin copy or inherited pipe can outlive the spawning worker.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if os.Getppid() != parent {
+					conn.Close()
+					return
+				}
+			}
+		}
+	}()
 	conn.SetDeadline(time.Now().Add(15 * time.Second))
 	t, err := c.authenticate(dir, conn.(*net.TCPConn), p, false)
 	if err != nil {
