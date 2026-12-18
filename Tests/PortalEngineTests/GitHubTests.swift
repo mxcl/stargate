@@ -251,4 +251,27 @@ func githubPeerTagCatchUp() throws {
     #expect(requests(next).count == 1)
     #expect(requests(next + ["refs/tags/release/v2"]).isEmpty)
 }
+
+@Test("GitHub session migration retries failed saves and respects disconnect")
+@MainActor
+func gitHubSessionMigration() throws {
+    let suite = "migration-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let session = GitHubController.Credential(relay: URL(string: "https://canopy.mxcl.dev/gitinuum")!, session: UUID())
+    let old = try JSONEncoder().encode(session)
+    var current: Data?
+    func read(_ service: String) -> Data? { service == "dev.mxcl.portal.github" ? old : current }
+    #expect(throws: URLError.self) {
+        try GitHubController.restoreSession(defaults: defaults, read: read, save: { _ in throw URLError(.cannotWriteToFile) })
+    }
+    let restored = try GitHubController.restoreSession(defaults: defaults, read: read, save: { current = $0 })
+    #expect(restored == session)
+    #expect(current == old)
+    let reload = try GitHubController.restoreSession(defaults: defaults, read: read, save: { _ in Issue.record("Unexpected copy") })
+    #expect(reload == session)
+    current = nil
+    let disconnected = try GitHubController.restoreSession(defaults: defaults, read: read, save: { _ in Issue.record("Reused old session") })
+    #expect(disconnected == nil)
+}
 #endif

@@ -22,9 +22,8 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
     private var toolCheck: (date: Date, user: Int)?
     private var liveTask: Task<Void, Never>?
     private var liveSocket: URLSessionWebSocketTask?
-    private lazy var visibility = GitHubVisibilityLease { [weak self] visible in
-        if visible { self?.updateLiveUpdates() }
-        else { self?.stopLiveUpdates() }
+    private lazy var visibility = GitHubVisibilityLease { [weak self] _ in
+        self?.updateLiveUpdates()
     }
     private var clickRefreshTask: Task<Void, Never>?
     private var schedule = GitHubRefreshSchedule()
@@ -39,7 +38,25 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
     private var seen = Set<String>()
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
-    private struct Credential: Codable { let relay: URL; let session: UUID }
+    private static let migrationKey = "migrated-portal-github-session-v1"
+    private static let relayURL = URL(string: "https://canopy.mxcl.dev/gitinuum")!
+    struct Credential: Codable, Equatable { let relay: URL; let session: UUID }
+
+    // Keep the old item intact for rollback. Never resurrect it after a disconnect.
+    static func restoreSession(defaults: UserDefaults, read: (String) throws -> Data?,
+                               save: (Data) throws -> Void) throws -> Credential? {
+        let current = try read("dev.mxcl.stargate.github")
+        var data = current
+        if current == nil && !defaults.bool(forKey: migrationKey) {
+            data = try read("dev.mxcl.portal.github")
+        }
+        guard let data else { return nil }
+        let value = try JSONDecoder().decode(Credential.self, from: data)
+        guard value.relay == relayURL else { throw URLError(.unsupportedURL) }
+        if current == nil { try save(data) }
+        defaults.set(true, forKey: migrationKey)
+        return value
+    }
     private struct Cache: Codable { let state: GitHubState; let seen: Set<String> }
     private struct ConnectResponse: Decodable { let session: UUID; let url: URL }
     private struct SyncRequest: Encodable {
@@ -61,7 +78,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
             .appendingPathComponent("Portal/Sync/github.json")
         super.init()
         do {
-            if let data = try Self.readCredential() { credential = try JSONDecoder().decode(Credential.self, from: data) }
+            credential = try Self.restoreSession(defaults: .standard, read: Self.readCredential, save: Self.saveCredential)
             if credential != nil, let data = try? Data(contentsOf: cacheURL),
                let cache = try? JSONDecoder().decode(Cache.self, from: data) {
                 model.github = cache.state
@@ -70,6 +87,9 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
         } catch { model.github.error = error.localizedDescription }
         if credential != nil {
             model.github.connected = true
+            model.github.status = "Connecting"
+            model.github.pushStatus = "Connecting"
+            model.github.error = nil
         }
         model.githubAction = { [weak self] action in await self?.handle(action) }
         UNUserNotificationCenter.current().delegate = self
@@ -110,6 +130,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
             await model.refreshProjectStatuses()
             await self?.updatePermission()
             self?.ready = true
+            self?.updateLiveUpdates()
             self?.refresh(catchUp: true)
         }
     }
@@ -129,9 +150,14 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
     public func registered(token: Data) {
         model?.github.pushStatus = "Registered"
         deviceToken = token.map { String(format: "%02x", $0) }.joined()
+        updateLiveUpdates()
         refresh(catchUp: false)
     }
-    public func registrationFailed(_ error: Error) { model?.github.pushStatus = error.localizedDescription }
+    public func registrationFailed(_ error: Error) {
+        deviceToken = nil
+        if credential == nil { model?.github.pushStatus = error.localizedDescription }
+        updateLiveUpdates()
+    }
     public func receivedPush() { refresh(catchUp: false) }
     public func menuOpened() { refresh(catchUp: false) }
 
@@ -143,7 +169,10 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
     }
 
     private func updateLiveUpdates() {
-        guard visibility.isVisible, liveTask == nil, let credential else { return }
+        // Without APNs keep receiving server hints when the project hub closes.
+        guard deviceToken == nil || visibility.isVisible else { stopLiveUpdates(); return }
+        guard liveTask == nil, let credential else { return }
+        if deviceToken == nil { model?.github.pushStatus = "Connecting to relay" }
         liveTask = Task { [weak self] in
             var backoff = 1.0
             while !Task.isCancelled {
@@ -176,6 +205,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
                         if !ready {
                             guard text == "ready" else { throw URLError(.badServerResponse) }
                             ready = true
+                            if self.deviceToken == nil { self.model?.github.pushStatus = "Live via relay" }
                             backoff = 1
                             self.refresh(catchUp: true)
                         } else if text == "work" {
@@ -184,7 +214,11 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
                             throw URLError(.badServerResponse)
                         }
                     }
-                } catch { /* APNs remains available while the live connection retries. */ }
+                } catch {
+                    if !Task.isCancelled && self.deviceToken == nil {
+                        self.model?.github.pushStatus = "Reconnecting to relay"
+                    }
+                }
                 socket.cancel(with: .goingAway, reason: nil)
                 guard !Task.isCancelled else { return }
                 do { try await Task.sleep(for: .seconds(backoff)) } catch { return }
@@ -215,7 +249,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
             switch action {
             case .connect:
                 guard credential == nil else { throw RequestError(message: "Disconnect before connecting another account.", retryAfter: nil) }
-                let url = URL(string: "https://canopy.mxcl.dev/gitinuum")!
+                let url = Self.relayURL
                 let data = try await request("connect", body: Data("{}".utf8), relay: url, credential: nil)
                 let reply = try JSONDecoder().decode(ConnectResponse.self, from: data)
                 guard reply.url.scheme == "https", reply.url.host == "github.com", reply.url.path == "/login/oauth/authorize" else {
@@ -254,6 +288,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
                 if let credential {
                     _ = try await request("disconnect", body: Data("{}".utf8), relay: credential.relay, credential: credential.session)
                 }
+                UserDefaults.standard.set(true, forKey: Self.migrationKey)
                 try Self.deleteCredential()
                 clickRefreshTask?.cancel()
                 credential = nil
@@ -551,8 +586,9 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.mxcl.stargate.github",
          kSecAttrAccount as String: "relay-session"]
     }
-    private static func readCredential() throws -> Data? {
+    private static func readCredential(service: String) throws -> Data? {
         var query = keychainQuery
+        query[kSecAttrService as String] = service
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var value: CFTypeRef?
@@ -563,7 +599,7 @@ public final class GitHubController: NSObject, UNUserNotificationCenterDelegate 
     }
 
     private static func saveCredential(_ data: Data) throws {
-        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Portal GitHub"]
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Stargate GitHub"]
         var status = SecItemUpdate(keychainQuery as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
             var query = keychainQuery.merging(update) { _, new in new }

@@ -609,12 +609,12 @@ The optional GitHub connection uses a separate Portal relay and the macOS menu
 helper. APNs is a wake-up hint, not an event log: the relay retains per-device,
 per-repository work until acknowledged. Each replacement work item has a fresh
 UUID, so acknowledging older work cannot erase a newer event, including after a
-relay state reset. While a Hub window is on screen, the helper also maintains an authenticated
-WebSocket at `/events`. Hub reports visibility at most every ten seconds while
-visible; a twenty-second lease closes the socket if Hub crashes. Hiding,
-minimizing, or fully occluding all Hub windows closes it on the next one-second
-visibility check; normal quit explicitly releases the lease. This local visibility
-check never polls GitHub.
+relay state reset. The menu helper maintains an authenticated WebSocket at `/events`
+when APNs is unavailable. After APNs registration, the socket runs only while
+a Hub window is visible. A twenty-second visibility lease handles Hub crashes.
+The helper imports Portal's relay session once from Keychain. It validates
+the relay URL before copying the session and records a successful migration
+so disconnecting cannot restore the previous account.
 
 The relay subscribes before sending `ready`, then sends device-scoped `work`
 hints only after the pending-work transaction commits, before attempting APNs.
