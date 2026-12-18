@@ -60,7 +60,8 @@ final class PtySession {
             guard !stopped else { return }
             do {
                 guard helper != nil else { throw RexError("Run the packaged app") }
-                try RexStartup.check()
+                if sessionRef.location == .local { try RexStartup.check() }
+                else { try RexStartup.verifyCLI(at: RexClient.executable) }
                 let id = sessionRef.sessionID
                 let target: RexBinding
                 if sessionRef.isAgent {
@@ -69,11 +70,9 @@ final class PtySession {
                 } else if !create {
                     target = try Self.lookup(sessionRef)
                 } else if let hostID = sessionRef.location.rexHostID {
-                    let host = try Self.sshHostRecord(id: hostID)
-                    let command = "cd " + Self.shellPathExpression(workingDirectory.path) + " && exec \"$SHELL\" -il"
-                    let ssh = Self.makeSSHProcess(host: host, command: command, tty: true)
-                    target = try RexClient.create(id: id, directory: workingDirectory, shell: "/usr/bin/ssh",
-                                                  arguments: ssh.arguments!, hostID: hostID)
+                    let remote = try Self.resolveRemote(hostID)
+                    target = try RexClient.create(id: id, directory: workingDirectory, shell: "/bin/sh",
+                        arguments: ["-c", #"exec "${SHELL:-/bin/bash}" -il"#], hostID: hostID, remote: remote)
                 } else {
                     target = try RexClient.create(id: id, directory: workingDirectory, shell: shellPath)
                 }
@@ -98,6 +97,7 @@ final class PtySession {
         guard let helper else { throw RexError("Missing Rex stream helper") }
         guard let markerID = UUID(uuidString: target.id) else { throw RexError("Invalid terminal session ID") }
         var markers = LivePortalMarkers(id: markerID)
+        if !replay { try target.remote?.validate() }
         let connection = try RexClient(target)
         let channel = try RexStream(client: connection, block: target.block, markerID: markerID, helper: helper)
         if let geometry {
@@ -146,7 +146,8 @@ final class PtySession {
                 try self.connect(binding, replay: false)
                 DispatchQueue.main.async { [weak self] in self?.onConnectionChange?(true) }
             } catch {
-                if let live = try? RexClient.sessionIDs(),
+                if (try? binding.remote?.validate()) != nil || binding.remote == nil,
+                   let live = try? RexClient.sessionIDs(endpoint: binding.remote?.endpoint),
                    !live.contains(binding.session) || (try? binding.blocks().contains(binding.block)) == false {
                     binding.forget()
                     self.finish()
@@ -312,7 +313,16 @@ final class PtySession {
         guard target.hostID == ref.location.rexHostID, target.agentID == nil else {
             throw RexError("Rex session belongs to another host or agent")
         }
+        if let hostID = target.hostID {
+            guard let remote = target.remote else { throw RexError("Legacy SSH tab. Open a new Rex tab.") }
+            guard try resolveRemote(hostID) == remote else { throw RexError("Rex host mapping changed") }
+        }
         return target
+    }
+
+    private static func resolveRemote(_ id: String) throws -> RexRemote {
+        let host = try sshHostRecord(id: id)
+        return try RexRemote.resolve(peer: host.hostname)
     }
 
     static func killDetachedSession(sessionRef: SessionRef) throws {
@@ -320,7 +330,7 @@ final class PtySession {
     }
 
     static func listSessions(location: SessionLocation = .local) throws -> [SessionMetadata] {
-        try RexBinding.list(hostID: location.rexHostID)
+        try RexBinding.list(hostID: location.rexHostID, remote: location.rexHostID.map(resolveRemote))
     }
 
     private static func makeLocalBridgeProcess() throws -> Process? {

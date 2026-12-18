@@ -4,6 +4,7 @@ use std::{
     io::{self, BufRead, Read, Write},
     os::unix::{fs::{FileTypeExt, MetadataExt}, net::UnixStream},
     time::Duration,
+    net::{TcpStream, ToSocketAddrs},
 };
 use tungstenite::{Message, WebSocket, client::IntoClientRequest, http::header::SEC_WEBSOCKET_PROTOCOL};
 
@@ -11,21 +12,59 @@ const PROTOCOL: &str = "rex.data.terminal.v1";
 const DEADLINE: Duration = Duration::from_secs(4);
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+trait Transport: Read + Write {
+    fn live(&self) -> io::Result<()>;
+}
+impl Transport for UnixStream {
+    fn live(&self) -> io::Result<()> { self.set_read_timeout(None) }
+}
+impl Transport for TcpStream {
+    fn live(&self) -> io::Result<()> { self.set_read_timeout(None) }
+}
+impl Transport for native_tls::TlsStream<TcpStream> {
+    fn live(&self) -> io::Result<()> { self.get_ref().live() }
+}
+
 struct Channel {
-    socket: WebSocket<UnixStream>,
+    socket: WebSocket<Box<dyn Transport>>,
     token: [u8; 16],
     nonce: u64,
 }
 
 fn open(path: &str, hello: Vec<u8>) -> Result<Channel> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.file_type().is_socket() || meta.uid() != unsafe { libc::getuid() } {
-        return Err("Expected a local Rex socket owned by this user".into());
-    }
-    let socket = UnixStream::connect(path)?;
-    socket.set_read_timeout(Some(DEADLINE))?;
-    socket.set_write_timeout(Some(DEADLINE))?;
-    let mut request = "ws://localhost/api/data".into_client_request()?;
+    let (socket, uri): (Box<dyn Transport>, String) = if path.starts_with('/') {
+        let meta = std::fs::symlink_metadata(path)?;
+        if !meta.file_type().is_socket() || meta.uid() != unsafe { libc::getuid() } {
+            return Err("Expected a local Rex socket owned by this user".into());
+        }
+        let socket = UnixStream::connect(path)?;
+        socket.set_read_timeout(Some(DEADLINE))?;
+        socket.set_write_timeout(Some(DEADLINE))?;
+        (Box::new(socket), "ws://localhost/api/data".into())
+    } else {
+        // Only dial Tailscale addresses. Never redirect a single-use data ticket.
+        let endpoint: tungstenite::http::Uri = path.parse()?;
+        let host = endpoint.host().ok_or("Missing Rex host")?;
+        let secure = match endpoint.scheme_str() {
+            Some("https") => true,
+            Some("http") => false,
+            _ => return Err("Invalid Rex endpoint".into()),
+        };
+        let port = endpoint.port_u16().unwrap_or(if secure {443} else {80});
+        let addr = (host, port).to_socket_addrs()?.find(|a| match a.ip() {
+            std::net::IpAddr::V4(ip) => ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]),
+            _ => false,
+        }).ok_or("Expected a Tailscale address")?;
+        let tcp = TcpStream::connect_timeout(&addr, DEADLINE)?;
+        tcp.set_read_timeout(Some(DEADLINE))?;
+        tcp.set_write_timeout(Some(DEADLINE))?;
+        tcp.set_nodelay(true)?;
+        let stream: Box<dyn Transport> = if secure {
+            Box::new(native_tls::TlsConnector::new()?.connect(host, tcp)?)
+        } else { Box::new(tcp) };
+        (stream, format!("{}/api/data", path.replacen("http", "ws", 1)))
+    };
+    let mut request = uri.into_client_request()?;
     request.headers_mut().insert(SEC_WEBSOCKET_PROTOCOL, PROTOCOL.parse()?);
     let (mut ws, response) = tungstenite::client(request, socket)
         .map_err(|_| "Rex WebSocket upgrade failed")?;
@@ -135,7 +174,7 @@ fn run() -> Result<()> {
             Ok(Message::Binary(data)) => {
                 let was_ready = decoder.ready;
                 decoder.feed(&data, &mut out)?;
-                if !was_ready && decoder.ready { channel.socket.get_ref().set_read_timeout(None)?; }
+                if !was_ready && decoder.ready { channel.socket.get_ref().live()?; }
                 resumed = false;
             }
             Ok(Message::Ping(_)) => channel.socket.flush()?,
@@ -147,7 +186,7 @@ fn run() -> Result<()> {
                 resume.extend(decoder.received.to_le_bytes());
                 let replacement = open(&path, resume)?;
                 if replacement.nonce != channel.nonce { return Err("Rex channel changed".into()); }
-                replacement.socket.get_ref().set_read_timeout(None)?;
+                replacement.socket.get_ref().live()?;
                 channel = replacement;
                 resumed = true;
             }

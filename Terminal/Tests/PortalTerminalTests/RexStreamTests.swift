@@ -38,6 +38,69 @@ struct RexStreamTests {
         #expect(session.streamPID != nil)
     }
 
+    @Test func remoteRexRoutes() throws {
+        let hosts = Data(#"{"hosts":[{"host":{"label":"Work","endpoints":["ssh://work","https://work.example.ts.net"]}}]}"#.utf8)
+        #expect(try RexRemote.endpoint(for: "work", hosts: hosts) == "https://work.example.ts.net")
+        #expect(throws: RexError.self) { try RexRemote.endpoint(for: "missing", hosts: hosts) }
+        #expect(RexRemote.allowed("http://100.64.0.1:7297"))
+        for endpoint in ["ssh://work", "http://localhost:8080", "https://example.org", "http://100.128.0.1:7297",
+                         "http://100.64.0.1:7297/path", "https://other@work.example.ts.net"] {
+            #expect(!RexRemote.allowed(endpoint))
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["REX_REMOTE_HOSTS"] != nil))
+    func remoteRexShell() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let helper = URL(fileURLWithPath: try #require(env["REX_REMOTE_HELPER"]))
+        for entry in try #require(env["REX_REMOTE_HOSTS"]).split(separator: ",") {
+            let fields = entry.components(separatedBy: ":")
+            try #require(fields.count == 3)
+            let host = TerminalHost(id: UUID().uuidString, name: fields[0], peer: fields[0],
+                                    helperPath: "", directory: fields[1])
+            PtySession.configureSSHHosts([host])
+            defer { PtySession.configureSSHHosts([]) }
+            let ref = SessionRef(location: .sshHost(host.id), sessionID: UUID().uuidString)
+            func open(_ create: Bool, _ log: Log) async throws -> PtySession {
+                let session = PtySession(sessionRef: ref, streamHelper: helper)
+                session.onHistoryOutput = log.append
+                session.onOutput = log.append
+                try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+                    session.start(shellPath: "/bin/false", create: create,
+                                  workingDirectory: URL(fileURLWithPath: host.directory)) {
+                        completion.resume(with: $0)
+                    }
+                }
+                return session
+            }
+            defer { try? RexBinding.load(ref.sessionID).close() }
+            let log = Log()
+            let session = try await open(true, log)
+            defer { session.stop() }
+            let target = try RexBinding.load(ref.sessionID)
+            let remote = try #require(target.remote)
+            #expect(try !RexClient.sessionIDs().contains(target.session))
+            #expect(try RexClient.sessionIDs(endpoint: remote.endpoint).contains(target.session))
+            session.writeEnvelope(PortalCommandEnvelope.shellBootstrapScript)
+            try await log.wait(for: "\u{1b}]133;R;\u{7}")
+            session.writeCommand(#"saved_pid=$$; echo "REMOTE-$(uname -s)-$PWD"; false"#)
+            try await log.wait(for: "REMOTE-\(fields[2])-\(host.directory)")
+            try await log.wait(for: "\u{1b}]133;D;1\u{7}")
+            session.resize(rows: 43, cols: 131)
+            session.writeCommand("stty size")
+            try await log.wait(for: "43 131")
+            try await log.wait(for: "\u{1b}]133;D;0\u{7}")
+            session.stop()
+            let restored = Log()
+            let reopened = try await open(false, restored)
+            defer { reopened.stop() }
+            try await restored.wait(for: "REMOTE-\(fields[2])-\(host.directory)")
+            reopened.writeCommand(#"test "$saved_pid" = "$$" && echo RESUMED-$(uname -s)"#)
+            try await restored.wait(for: "RESUMED-\(fields[2])")
+            print("Verified direct Rex streaming, cwd, status, resize, history and shell reuse on \(host.name)")
+        }
+    }
+
     @Test func unknownBuildIsUnsupported() {
         #expect(!RexServer(rex_version: "1.0.1", api_revision: 31, commit: "different").supported)
         #expect(!RexServer(rex_version: "2", api_revision: 32, commit: "future").supported)

@@ -32,6 +32,7 @@ struct RexBinding: Codable {
     var metadata: SessionMetadata
     var hostID: String?
     var agentID: String?
+    var remote: RexRemote?
     var statusURL: URL { Self.directory.appendingPathComponent(id + ".status") }
     var journalURL: URL { Self.directory.appendingPathComponent(id + ".vt") }
 
@@ -73,18 +74,18 @@ struct RexBinding: Codable {
         try? FileManager.default.removeItem(at: Self.directory.appendingPathComponent(id + ".json"))
     }
 
-    static func bindings() throws -> [Self] {
-        let live = try RexClient.sessionIDs()
+    static func bindings(hostID: String? = nil, remote: RexRemote? = nil) throws -> [Self] {
+        let live = try RexClient.sessionIDs(endpoint: remote?.endpoint)
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return files.compactMap { file in
             guard file.pathExtension == "json", let binding = try? load(file.deletingPathExtension().lastPathComponent),
-                  live.contains(binding.session) else { return nil }
+                  binding.hostID == hostID, binding.remote == remote, live.contains(binding.session) else { return nil }
             return binding
         }
     }
 
-    static func list(hostID: String? = nil) throws -> [SessionMetadata] {
-        try bindings().filter { $0.hostID == hostID && $0.agentID == nil }.map { $0.metadata }
+    static func list(hostID: String? = nil, remote: RexRemote? = nil) throws -> [SessionMetadata] {
+        try bindings(hostID: hostID, remote: remote).filter { $0.agentID == nil }.map { $0.metadata }
     }
 
     func blocks() throws -> [String] {
@@ -92,18 +93,19 @@ struct RexBinding: Codable {
             struct Item: Decodable { let block_id: String }
             let blocks: [Item]
         }
-        let response = try RexClient.run(["api", "call", "-s", session, "session.list_blocks"])
+        let response = try RexClient.run(["api", "call", "-s", session, "session.list_blocks"], endpoint: remote?.endpoint)
         return try JSONDecoder().decode(Inventory.self, from: response).blocks.map(\.block_id)
     }
 
     func close() throws {
+        try remote?.validate()
         // A user can add other panes to the session in Rex. Close only our pane.
         if try blocks().contains(block) {
-            _ = try RexClient.run(["block", "close", block])
+            _ = try RexClient.run(["block", "close", block], endpoint: remote?.endpoint)
         }
         forget()
         if (try? blocks().isEmpty) == true {
-            _ = try RexClient.run(["kill", session])
+            _ = try RexClient.run(["kill", session], endpoint: remote?.endpoint)
         }
     }
 }
@@ -118,19 +120,20 @@ final class RexClient {
 
     static let executable = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 
-    private static func command(_ arguments: [String]) throws -> Process {
+    private static func command(_ arguments: [String], endpoint: String?) throws -> Process {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
             throw RexError("Install Rex.app in Applications to open a terminal.")
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["--timeout", "5s"] + arguments
+        let server = endpoint.map { ["--server", $0, "--autostart=false"] } ?? []
+        process.arguments = ["--timeout", "8s"] + server + arguments
         process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("REX_") }
         return process
     }
 
-    static func run(_ arguments: [String]) throws -> Data {
-        let process = try command(arguments)
+    static func run(_ arguments: [String], endpoint: String? = nil) throws -> Data {
+        let process = try command(arguments, endpoint: endpoint)
         let pipe = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
@@ -142,18 +145,18 @@ final class RexClient {
         return data
     }
 
-    static func sessionIDs() throws -> Set<String> {
+    static func sessionIDs(endpoint: String? = nil) throws -> Set<String> {
         struct Inventory: Decodable {
             struct Item: Decodable { let session_id: String }
             let sessions: [Item]
         }
-        let inventory = try JSONDecoder().decode(Inventory.self, from: run(["ls", "--json"]))
+        let inventory = try JSONDecoder().decode(Inventory.self, from: run(["ls", "--json"], endpoint: endpoint))
         return Set(inventory.sessions.map(\.session_id))
     }
 
     static func create(id: String, directory: URL, shell: String, arguments: [String] = ["-il"],
                        environment: [String: String] = [:], hostID: String? = nil,
-                       agentID: String? = nil) throws -> RexBinding {
+                       agentID: String? = nil, remote: RexRemote? = nil) throws -> RexBinding {
         struct Created: Decodable {
             struct Window: Decodable { let block_ids: [String] }
             let session_id: String
@@ -162,16 +165,18 @@ final class RexClient {
         guard UUID(uuidString: id) != nil, (try? RexBinding.load(id)) == nil else {
             throw RexError("Cannot create a duplicate Rex terminal")
         }
-        let local = hostID == nil ? directory : FileManager.default.homeDirectoryForCurrentUser
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: local.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw RexError("Terminal directory is unavailable")
+        guard (hostID == nil) == (remote == nil) else { throw RexError("Missing Rex host binding") }
+        if remote == nil {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                throw RexError("Terminal directory is unavailable")
+            }
         }
         var command = ["new", (agentID == nil ? "Portal-" : "Stargate-") + String(id.prefix(8)),
-                       "--json", "--cwd", local.path, "--shell=none", "--env", "PORTAL=1",
+                       "--json", "--cwd", directory.path, "--shell=none", "--env", "PORTAL=1",
                        "--env", "TERM=xterm-256color"]
         for (key, value) in environment { command += ["--env", key + "=" + value] }
-        let data = try run(command + ["--", shell] + arguments)
+        let data = try run(command + ["--", shell] + arguments, endpoint: remote?.endpoint)
         let created = try JSONDecoder().decode(Created.self, from: data)
         guard let block = created.initial_windows.first?.block_ids.first else {
             throw RexError("Rex returned no terminal block")
@@ -179,13 +184,16 @@ final class RexClient {
         let binding = RexBinding(session: created.session_id, block: block, id: id,
             metadata: SessionMetadata(sessionID: id, title: directory.lastPathComponent, cwd: directory.path,
                 createdAt: Date(), commandCount: 0, runningCommand: nil, commandHistory: []),
-            hostID: hostID, agentID: agentID)
+            hostID: hostID, agentID: agentID, remote: remote)
         do { try binding.save() } catch { try? binding.close(); throw error }
         return binding
     }
 
+    let remote: RexRemote?
+
     init(_ binding: RexBinding) throws {
-        process = try Self.command(["do", "-s", binding.session, "-b", binding.block, "-e", Self.script])
+        remote = binding.remote
+        process = try Self.command(["do", "-s", binding.session, "-b", binding.block, "-e", Self.script], endpoint: remote?.endpoint)
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.standardError
