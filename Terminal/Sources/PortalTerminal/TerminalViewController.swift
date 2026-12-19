@@ -7281,6 +7281,8 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         }
         switch marker.kind {
         case .shellReady(let cwd):
+            // Old readiness markers cannot acknowledge a new shell's bootstrap.
+            guard !isReplay else { return }
             if let script = tab.pendingShellInitialization {
                 tab.pendingShellInitialization = nil
                 tab.session.writeEnvelope(script)

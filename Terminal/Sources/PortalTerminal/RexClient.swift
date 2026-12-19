@@ -105,12 +105,17 @@ struct RexBinding: Codable {
     }
 
     func close() throws {
+        try closePane()
+        forget()
+    }
+
+    // A failed replacement owns its new pane, but never the saved history.
+    func closePane() throws {
         try remote?.validate()
         // A user can add other panes to the session in Rex. Close only our pane.
         if try blocks().contains(block) {
             _ = try RexClient.run(["block", "close", block], endpoint: remote?.endpoint)
         }
-        forget()
         if (try? blocks().isEmpty) == true {
             _ = try RexClient.run(["kill", session], endpoint: remote?.endpoint)
         }
@@ -164,13 +169,49 @@ final class RexClient {
     static func create(id: String, directory: URL, shell: String, arguments: [String] = ["-il"],
                        environment: [String: String] = [:], hostID: String? = nil,
                        agentID: String? = nil, remote: RexRemote? = nil) throws -> RexBinding {
+        guard UUID(uuidString: id) != nil, (try? RexBinding.load(id)) == nil else {
+            throw RexError("Cannot create a duplicate Rex terminal")
+        }
+        let binding = try launch(id: id, directory: directory, shell: shell, arguments: arguments,
+                                 environment: environment, hostID: hostID, agentID: agentID, remote: remote)
+        do { try binding.save() } catch { try? binding.close(); throw error }
+        return binding
+    }
+
+    private static let recoveryLock = NSLock()
+
+    // Re-check under the lock in case two windows restored the same tab.
+    static func restoreLocal(_ saved: RexBinding, directory: URL, shell: String,
+                             attach: (RexBinding, Bool) throws -> Void) throws {
+        guard saved.remote == nil, saved.hostID == nil, saved.agentID == nil else {
+            throw RexError("Expected a local shell")
+        }
+        guard try saved.isGone() else { return try attach(saved, false) }
+        try recoveryLock.withLock {
+            let current = try RexBinding.load(saved.id)
+            guard current.session == saved.session, current.block == saved.block else {
+                guard current.remote == nil, current.hostID == nil, current.agentID == nil else {
+                    throw RexError("Terminal binding changed during recovery")
+                }
+                return try attach(current, false)
+            }
+            var replacement = try launch(id: saved.id, directory: directory, shell: shell, arguments: ["-il"],
+                                         environment: [:], hostID: nil, agentID: nil, remote: nil)
+            replacement.metadata = current.metadata
+            replacement.metadata.runningCommand = nil
+            replacement.metadata.cwd = directory.path
+            do { try attach(replacement, true) }
+            catch { try? replacement.closePane(); throw error }
+        }
+    }
+
+    private static func launch(id: String, directory: URL, shell: String, arguments: [String],
+                               environment: [String: String], hostID: String?, agentID: String?,
+                               remote: RexRemote?) throws -> RexBinding {
         struct Created: Decodable {
             struct Window: Decodable { let block_ids: [String] }
             let session_id: String
             let initial_windows: [Window]
-        }
-        guard UUID(uuidString: id) != nil, (try? RexBinding.load(id)) == nil else {
-            throw RexError("Cannot create a duplicate Rex terminal")
         }
         guard (hostID == nil) == (remote == nil) else { throw RexError("Missing Rex host binding") }
         if remote == nil {
@@ -192,7 +233,6 @@ final class RexClient {
             metadata: SessionMetadata(sessionID: id, title: directory.lastPathComponent, cwd: directory.path,
                 createdAt: Date(), commandCount: 0, runningCommand: nil, commandHistory: []),
             hostID: hostID, agentID: agentID, remote: remote)
-        do { try binding.save() } catch { try? binding.close(); throw error }
         return binding
     }
 

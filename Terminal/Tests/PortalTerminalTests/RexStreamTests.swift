@@ -204,6 +204,72 @@ struct RexStreamTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["REX_PORTAL_INTEGRATION"] == "1"))
+    func missingLocalShellRestoresHistory() async throws {
+        let id = UUID().uuidString
+        let app = ProcessInfo.processInfo.environment["REX_PORTAL_TEST_APP"] ?? ".build/Portal.app"
+        let helper = URL(fileURLWithPath: app).appendingPathComponent("Contents/Helpers/portal-rex-stream")
+        let missing = helper.appendingPathExtension("missing")
+        func open(_ create: Bool, _ executable: URL, _ log: Log) async throws -> PtySession {
+            let session = PtySession(sessionRef: .local(id), streamHelper: executable)
+            session.onReady = { log.append($0 ? "FRESH" : "ATTACHED") }
+            session.onHistoryOutput = log.append
+            session.onOutput = log.append
+            try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+                session.start(shellPath: "/bin/zsh", create: create,
+                              workingDirectory: URL(fileURLWithPath: "/tmp")) {
+                    completion.resume(with: $0)
+                }
+            }
+            return session
+        }
+        defer { try? RexBinding.load(id).close() }
+        let first = Log()
+        let session = try await open(true, helper, first)
+        defer { session.stop() }
+        try await first.wait(for: "FRESH")
+        session.writeEnvelope(PortalCommandEnvelope.shellBootstrapScript)
+        try await first.wait(for: "\u{1b}]133;R;\u{7}")
+        let command = "export OLD_FLAG=stale; echo ORIGINAL"
+        session.writeCommand(command)
+        try await first.wait(for: "\u{1b}]133;D;0\u{7}")
+        session.updateState(title: "test", cwd: "/tmp", createdAt: Date(), commandCount: 1,
+                            lastCommandAt: Date(), runningCommand: nil, commandHistory: [command])
+        session.stop()
+        #expect(session.streamPID == nil)
+        let old = try RexBinding.load(id)
+        _ = try RexClient.run(["kill", old.session])
+        try RexJournal(url: old.journalURL).append("\u{1b}]133;C;c2xlZXAgMTA=\u{7}")
+        let before = try Data(contentsOf: old.journalURL)
+        await #expect(throws: (any Error).self) { try await open(false, missing, Log()) }
+        #expect(try RexBinding.load(id).session == old.session)
+        #expect(try Data(contentsOf: old.journalURL) == before)
+
+        let second = Log()
+        let recovered = try await open(false, helper, second)
+        defer { recovered.stop() }
+        try await second.wait(for: "FRESH")
+        let new = try RexBinding.load(id)
+        #expect(new.session != old.session)
+        #expect(new.metadata.commandHistory == [command])
+        #expect(try Data(contentsOf: new.journalURL).starts(with: before))
+        #expect(second.value().contains("ORIGINAL"))
+        #expect(second.value().contains("[Previous shell ended]"))
+        recovered.writeEnvelope(PortalCommandEnvelope.shellBootstrapScript)
+        try await second.wait(for: "\u{1b}]133;R;\u{7}", count: 2)
+        recovered.writeCommand(#"test -z "$OLD_FLAG" && echo RECOVERED"#)
+        try await second.wait(for: "RECOVERED")
+        try await second.wait(for: "\u{1b}]133;D;0\u{7}", count: 2)
+        recovered.stop()
+        #expect(recovered.streamPID == nil)
+        let third = Log()
+        let reopened = try await open(false, helper, third)
+        defer { reopened.stop() }
+        try await third.wait(for: "ATTACHED")
+        #expect(try RexBinding.load(id).session == new.session)
+        #expect(third.value().contains("RECOVERED"))
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["REX_PORTAL_INTEGRATION"] == "1"))
     func streamReconnectAndRestore() async throws {
         let id = UUID().uuidString
         let app = ProcessInfo.processInfo.environment["REX_PORTAL_TEST_APP"] ?? ".build/Portal.app"

@@ -76,13 +76,23 @@ final class PtySession {
                 } else {
                     target = try RexClient.create(id: id, directory: workingDirectory, shell: shellPath)
                 }
-                binding = target
                 if !sessionRef.isAgent { journal = RexJournal(url: target.journalURL) }
-                try connect(target, replay: !create)
-                DispatchQueue.main.async { [weak self] in
+                var needsBootstrap = create
+                let restoredLocal = !create && !sessionRef.isAgent && sessionRef.location == .local
+                if restoredLocal {
+                    try RexClient.restoreLocal(target, directory: workingDirectory, shell: shellPath) { active, replaced in
+                        needsBootstrap = replaced
+                        binding = active
+                        try connect(active, replay: true, replacement: replaced)
+                    }
+                } else {
+                    binding = target
+                    try connect(target, replay: !create)
+                }
+                DispatchQueue.main.async { [weak self, needsBootstrap] in
                     completion(.success(()))
                     self?.onConnectionChange?(true)
-                    self?.onReady?(create)
+                    self?.onReady?(needsBootstrap)
                 }
             } catch {
                 finish()
@@ -93,7 +103,7 @@ final class PtySession {
         }
     }
 
-    private func connect(_ target: RexBinding, replay: Bool) throws {
+    private func connect(_ target: RexBinding, replay: Bool, replacement: Bool = false) throws {
         guard let helper else { throw RexError("Missing Rex stream helper") }
         guard let markerID = UUID(uuidString: target.id) else { throw RexError("Invalid terminal session ID") }
         var markers = LivePortalMarkers(id: markerID)
@@ -103,7 +113,17 @@ final class PtySession {
         if let geometry {
             _ = try connection.request("resize", ["rows": Int(geometry.rows), "columns": Int(geometry.cols)])
         }
-        let history = try journal?.read() ?? ""
+        var history = try journal?.read() ?? ""
+        if replacement {
+            // Commit only after the new stream has attached. Never send old input to the new shell.
+            if RexJournal.unfinished(history) {
+                let end = "\r\n[Previous shell ended]\r\n\u{1b}]133;D;1\u{7}"
+                try journal?.append(end)
+                history += end
+            }
+            try? FileManager.default.removeItem(at: target.statusURL)
+            try target.save()
+        }
         if let host = target.hostID, let remote = target.remote {
             Self.hostsLock.withLock { Self.attached[target.id] = (host, target.block, remote.endpoint) }
         }
