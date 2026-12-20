@@ -1896,12 +1896,39 @@ final class AppModel: ObservableObject {
 }
 
 
+struct SidebarProjects {
+    var main: [String] = []
+    var older: [String] = []
+
+    init(names: [String], local: [String: PeerProject], search: String, now: Date = .now) {
+        guard search.isEmpty else {
+            main = names.filter { $0.localizedCaseInsensitiveContains(search) }
+            return
+        }
+        let checkouts = names.filter { local[$0]?.placement == .checkedOut }
+        guard checkouts.count > 7 else {
+            main = names
+            return
+        }
+        let cutoff = now.addingTimeInterval(-7 * 24 * 60 * 60)
+        for name in names {
+            if let project = local[name], project.placement == .checkedOut,
+               let date = project.modifiedAt, date >= cutoff {
+                main.append(name)
+            } else {
+                older.append(name)
+            }
+        }
+    }
+}
+
 struct ProjectBrowserView: View {
     @ObservedObject var model: AppModel
     @FocusState private var isSidebarFocused: Bool
     @Environment(\.openSettings) private var openSettings
     @State private var search = ""
     @State private var visibility: NavigationSplitViewVisibility = .all
+    @State private var olderExpanded = false
     @State private var projectSelection: String?
     @AppStorage("git-tree-column-width") private var gitTreeColumnWidth = 440.0
     @State private var initialGitTreeColumnWidth: Double
@@ -1917,23 +1944,26 @@ struct ProjectBrowserView: View {
         _initialGitTreeColumnWidth = State(initialValue: defaults.object(forKey: "git-tree-column-width") as? Double ?? 440)
     }
 
-    private var projects: [String] {
-        model.projectNames.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
+    private func projectRows(_ names: [String]) -> some View {
+        ForEach(names, id: \.self) { name in
+            ProjectRow(name: name, model: model)
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: -4))
+                .listRowSeparator(.hidden)
+                .tag(name)
+        }
     }
+
     private var archived: [BackupItem] {
         model.archivedProjects.filter { !search.isEmpty && $0.name.localizedCaseInsensitiveContains(search) }
     }
 
     var body: some View {
+        let projects = SidebarProjects(names: model.projectNames, local: model.localProjects, search: search)
+        let visible = projects.main + (olderExpanded ? projects.older : [])
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $projectSelection) {
                 Section {
-                    ForEach(projects, id: \.self) { name in
-                        ProjectRow(name: name, model: model)
-                            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: -4))
-                            .listRowSeparator(.hidden)
-                            .tag(name)
-                    }
+                    projectRows(projects.main)
                 } header: {
                     HStack {
                         Spacer()
@@ -1948,6 +1978,11 @@ struct ProjectBrowserView: View {
                     // Sidebar section headers have different native margins from rows.
                     .padding(.leading, 2)
                     .padding(.trailing, 10)
+                }
+                if !projects.older.isEmpty {
+                    Section("Older Projects", isExpanded: $olderExpanded) {
+                        projectRows(projects.older)
+                    }
                 }
                 if !archived.isEmpty {
                     Section("Archived") {
@@ -1989,7 +2024,7 @@ struct ProjectBrowserView: View {
             }
             .searchable(text: $search, placement: .sidebar, prompt: "Projects")
             .overlay {
-                if projects.isEmpty && archived.isEmpty {
+                if projects.main.isEmpty && projects.older.isEmpty && archived.isEmpty {
                     ContentUnavailableView.search(text: search)
                 }
             }
@@ -2072,7 +2107,7 @@ struct ProjectBrowserView: View {
         }
         .focusedSceneValue(\.projectTerminalCommandsEnabled, model.showsProjectTerminal)
         .focusedSceneValue(\.projectNavigation, ProjectNavigation(
-            projects: projects + archived.map(\.name), selected: model.selectedProjectName))
+            projects: visible + archived.map(\.name), selected: model.selectedProjectName))
         .environment(\.insertGitReference, model.insertGitReference)
         .navigationSplitViewStyle(.balanced)
         // Use the system Copy command so text responders take priority and Edit flashes.
