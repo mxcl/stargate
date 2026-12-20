@@ -115,6 +115,7 @@ public struct PeerProject: Codable, Equatable, Identifiable, Sendable {
     public var id: String { projectID ?? name }
     public var projectID: String? = nil
     public let name: String
+    public let modifiedAt: Date?
     public let placement: ProjectPlacement
     public let defaultBranch: String?
     public let githubRepositories: [String]?
@@ -122,7 +123,8 @@ public struct PeerProject: Codable, Equatable, Identifiable, Sendable {
     public let branchTips: RepositoryBranchTips?
 
     public init(name: String, placement: ProjectPlacement, projectID: String? = nil, defaultBranch: String? = nil, githubRepositories: [String]? = nil,
-                workingChanges: RepositoryWorkingChanges? = nil, branchTips: RepositoryBranchTips? = nil) {
+                workingChanges: RepositoryWorkingChanges? = nil, branchTips: RepositoryBranchTips? = nil, modifiedAt: Date? = nil) {
+        self.modifiedAt = modifiedAt
         self.name = name
         self.projectID = projectID
         self.placement = placement

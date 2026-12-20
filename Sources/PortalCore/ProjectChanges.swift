@@ -51,13 +51,13 @@ struct ProjectChangeScanner {
         for repository in repositories {
             guard affected == nil || affected!.contains(repository.name) || projects[repository.name] == nil else { continue }
             let identity = try repository.projectID()
-            var fingerprint = try repository.observationFingerprint()
+            var (fingerprint, modifiedAt) = try repository.observationFingerprint()
             fingerprint.append(Data(identity.utf8))
             guard fingerprints[repository.name] != fingerprint else { continue }
             let snapshot = try repository.snapshot(limit: 0)
             let project = PeerProject(name: repository.name, placement: repository.placement, projectID: try repository.projectID(),
                 defaultBranch: repository.defaultBranch, githubRepositories: repository.githubRepositories,
-                workingChanges: snapshot.workingChanges, branchTips: snapshot.branchTips)
+                workingChanges: snapshot.workingChanges, branchTips: snapshot.branchTips, modifiedAt: modifiedAt)
             projects[repository.name] = ObservedProject(project: project, snapshot: snapshot,
                 status: try repository.shortStatus(), revision: UUID())
             fingerprints[repository.name] = fingerprint
@@ -69,7 +69,7 @@ struct ProjectChangeScanner {
 }
 
 extension Repository {
-    fileprivate func observationFingerprint() throws -> Data {
+    fileprivate func observationFingerprint() throws -> (Data, Date?) {
         func git(_ arguments: [String]) throws -> Data {
             try Git.run(["--no-optional-locks", "-C", url.path] + arguments)
         }
@@ -78,15 +78,11 @@ extension Repository {
                      try git(["worktree", "list", "--porcelain", "-z"])]
         parts.append((try? git(["symbolic-ref", "HEAD"])) ?? Data())
         parts.append((try? git(["rev-parse", "--verify", "HEAD"])) ?? Data())
+        var modifiedAt: Date?
         if try git(["rev-parse", "--is-bare-repository"]) != Data("true\n".utf8) {
             parts.append(try git(["ls-files", "--stage", "-z"]))
-            let files = try git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
-            parts.append(files)
-            // File metadata catches same-count edits without hashing entire worktrees.
-            // Git selects the paths, so ignored files never enter this fingerprint.
-            for path in files.split(separator: 0) {
-                let file = url.appendingPathComponent(String(decoding: path, as: UTF8.self))
-                let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+            modifiedAt = try worktreeModifiedAt { path, attributes in
+                parts.append(path)
                 let values = [FileAttributeKey.size, .modificationDate, .creationDate,
                               .systemFileNumber, .posixPermissions, .type].map {
                     attributes?[$0].map { value in
@@ -97,7 +93,28 @@ extension Repository {
                 parts.append(try JSONEncoder().encode(values))
             }
         }
-        return try JSONEncoder().encode(parts)
+        return (try JSONEncoder().encode(parts), modifiedAt)
+    }
+
+    // Share the watcher's metadata pass. The HEAD log also covers commits
+    // that leave file timestamps untouched, including deletion-only commits.
+    public func worktreeModifiedAt() throws -> Date? {
+        try worktreeModifiedAt { _, _ in }
+    }
+
+    private func worktreeModifiedAt(visit: (Data, [FileAttributeKey: Any]?) throws -> Void) throws -> Date? {
+        let files = try Git.run(["--no-optional-locks", "-C", url.path, "ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+        let log = try Git.text(["-C", url.path, "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"])
+        var latest = (try? FileManager.default.attributesOfItem(atPath: log))?[.modificationDate] as? Date
+        for path in files.split(separator: 0) {
+            let file = url.appendingPathComponent(String(decoding: path, as: UTF8.self))
+            let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+            if let date = attributes?[.modificationDate] as? Date, date > (latest ?? .distantPast) {
+                latest = date
+            }
+            try visit(path, attributes)
+        }
+        return latest
     }
 }
 

@@ -1001,8 +1001,10 @@ public final class EngineModel: ObservableObject {
         let (projects, statuses) = try await Task.detached(priority: priority) {
             let repositories = try Repository.discover(in: root)
             let projects = try repositories.map {
-                PeerProject(name: $0.name, placement: $0.placement, projectID: try $0.projectID(), defaultBranch: $0.defaultBranch, githubRepositories: $0.githubRepositories,
-                            workingChanges: try? $0.workingChanges(), branchTips: try? $0.branchTips())
+                let placement = $0.placement
+                return PeerProject(name: $0.name, placement: placement, projectID: try $0.projectID(), defaultBranch: $0.defaultBranch, githubRepositories: $0.githubRepositories,
+                            workingChanges: try? $0.workingChanges(), branchTips: try? $0.branchTips(),
+                            modifiedAt: placement == .checkedOut ? try? $0.worktreeModifiedAt() : nil)
             }
             let statuses = Dictionary(uniqueKeysWithValues: repositories.map {
                 ($0.name, (try? $0.shortStatus()) ?? "Status unavailable")
