@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -259,7 +258,15 @@ func (c Config) handle(dir string, conn *net.TCPConn) error {
 	defer conn.Close()
 	addr := conn.RemoteAddr().(*net.TCPAddr).AddrPort()
 	conn.SetDeadline(time.Now().Add(15 * time.Second))
-	for alias, p := range c.Peers {
+	// Re-read only the enrollment list. Root and daemon changes require a restart.
+	current, err := loadConfig(dir)
+	if err != nil {
+		return err
+	}
+	if current.Owner != c.Owner || current.Address != c.Address {
+		return errors.New("listener configuration changed")
+	}
+	for alias, p := range current.Peers {
 		if p.IP != addr.Addr().String() {
 			continue
 		}
@@ -365,15 +372,17 @@ func run() error {
 	if len(args) == 1 && args[0] == "init" {
 		return generate(dir)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "transport.json"))
+	if len(args) == 3 && args[0] == "request" {
+		if err := prepareClient(dir); err != nil {
+			return err
+		}
+	}
+	c, err := loadConfig(dir)
 	if err != nil {
 		return err
 	}
-	var c Config
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&c); err != nil {
-		return err
+	if len(args) > 0 && (args[0] == "request" || args[0] == "approve" || args[0] == "accept") {
+		return c.pairing(dir, args)
 	}
 	if len(args) == 1 && args[0] == "serve" {
 		return c.listen(dir)
@@ -381,7 +390,7 @@ func run() error {
 	if len(args) >= 3 && args[0] == "connect" {
 		return c.dial(dir, args[1], args[2:])
 	}
-	return errors.New("usage: stargate-link [--dir DIR] init | serve | connect PEER OPERATION ...")
+	return errors.New("usage: stargate-link [--dir DIR] init | serve | connect PEER OPERATION ... | request IP ID | approve REQUEST | accept ALIAS IP ID REPLY")
 }
 func main() {
 	if err := run(); err != nil {
