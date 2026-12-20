@@ -9,7 +9,29 @@ arm64 set `CGO_ENABLED=0 GOOS=linux GOARCH=arm64` when building. The macOS app
 includes the client in Contents/Helpers. For standalone use, put it next to
 portald. Run `go test -race ./...` on the build machine.
 
-## Enrollment
+## Pair from Stargate
+
+On the receiver, configure the listener as described below. Install the
+current `stargate-link` in `~/.local/bin` and restart the listener after
+upgrading. An empty `Peers` object is fine for a new receiver.
+
+In **Settings → Hosts → Add Host**, Stargate checks which of your online,
+untagged Tailscale devices accept connections on the configured port
+(default 7298). A listening port only suggests a candidate. For a device
+you’ve already enrolled, select its alias and enter the projects folder.
+
+For a new device, choose **Pair…**. Copy the approval command directly to
+a trusted terminal on the intended receiver. Running it authorizes this Mac
+on the receiver immediately, even if you cancel later. Paste the reply into
+Stargate and choose **Pair** to save the receiver’s certificate locally.
+Check the projects folder and choose **Add**. Stargate checks the connection
+before adding the host. Remote terminal access still needs Rex.
+
+Exchange codes only through a trusted channel. They carry public
+certificates and device information. Private keys stay on each machine.
+Pairing refuses to overwrite an existing identity or certificate.
+
+## Manual enrollment
 
 1. Install the helper under the user who runs portald. Run `stargate-link init`
    once on each device. Keep ~/.config/stargate private. Exchange only node.crt

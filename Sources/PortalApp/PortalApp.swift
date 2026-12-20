@@ -298,7 +298,7 @@ final class AppModel: ObservableObject {
     @Published var helperAvailable = false
     @Published var helperError: String?
 
-    fileprivate var hostDraft = HostDraft()
+    @Published fileprivate var hostDraft = HostDraft()
     fileprivate var hostNameDraft = ""
 
     private let windowCacheURL: URL?
@@ -3277,27 +3277,128 @@ private struct RenameHostView: View {
 
 private struct AddHostView: View {
     @ObservedObject var model: AppModel
+    @State private var found = [StargateDiscovery]()
+    @State private var refresh = 0
+    @State private var searching = true
+    @State private var discoveryError: String?
+    @State private var selected: TailnetPeer?
+    @State private var approval = ""
+    @State private var reply = ""
+    @State private var busy = false
+    @State private var copied = false
+
+    private func request(_ peer: TailnetPeer) {
+        busy = true
+        model.hostError = nil
+        Task {
+            defer { busy = false }
+            do {
+                let code = try await StargateDiscovery.link(["request", peer.address, peer.id])
+                approval = "~/.local/bin/stargate-link approve " + code
+                model.hostDraft.peer = peer.name.lowercased()
+                reply = ""
+                copied = false
+                selected = peer
+            } catch { model.hostError = error.localizedDescription }
+        }
+    }
+
+    private func pair(_ peer: TailnetPeer) {
+        busy = true
+        model.hostError = nil
+        let arguments = ["accept", model.hostDraft.peer, peer.address, peer.id,
+                         reply.trimmingCharacters(in: .whitespacesAndNewlines)]
+        Task {
+            defer { busy = false }
+            do {
+                model.hostDraft.root = try await StargateDiscovery.link(arguments)
+                selected = nil
+                refresh += 1
+            } catch { model.hostError = error.localizedDescription }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading) {
             Text("Add Host").font(.title2.bold())
             Form {
-                TextField("Enrolled Tailscale alias", text: $model.hostDraft.peer)
-                TextField("Projects folder", text: $model.hostDraft.root)
+                if let selected {
+                    Section("Pair with \(selected.name) · \(selected.address)") {
+                        Text("Run the approval command in a trusted terminal on \(selected.name). This grants this Mac access to its Stargate projects.")
+                        Button(copied ? "Copied — Copy Again" : "Copy Approval Command") {
+                            NSPasteboard.general.clearContents()
+                            copied = NSPasteboard.general.setString(approval, forType: .string)
+                        }
+                        TextField("Approval reply", text: $reply)
+                        TextField("Peer alias", text: $model.hostDraft.peer)
+                        Text("Pairing saves trust on this Mac. Review the projects folder before adding the host.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section {
+                        HStack {
+                            Text("On your tailnet")
+                            Spacer()
+                            if searching { ProgressView().controlSize(.small) }
+                            Button("Refresh") { refresh += 1 }.disabled(searching)
+                        }
+                        if let discoveryError {
+                            Text(discoveryError).foregroundStyle(.secondary)
+                        } else if !searching && found.isEmpty {
+                            Text("No devices found on the Stargate port.").foregroundStyle(.secondary)
+                        }
+                        ForEach(found) { candidate in
+                            HStack {
+                                Text(candidate.peer.name)
+                                Text(candidate.peer.address).foregroundStyle(.secondary)
+                                Spacer()
+                                if let alias = candidate.alias {
+                                    if model.configuration.hosts.contains(where: { $0.peer == alias }) {
+                                        Text("Added").foregroundStyle(.secondary)
+                                    } else {
+                                        Button("Select") { model.hostDraft.peer = alias }
+                                    }
+                                } else {
+                                    Button("Pair…") { request(candidate.peer) }
+                                }
+                            }
+                        }
+                    }
+                    Section("Enrolled host") {
+                        TextField("Tailscale alias", text: $model.hostDraft.peer)
+                        TextField("Projects folder", text: $model.hostDraft.root)
+                    }
+                }
             }
             .formStyle(.grouped)
+            .disabled(busy || model.isChecking)
             if let error = model.hostError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Button("Cancel") { model.showingAddHost = false }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(model.isChecking ? "Checking…" : "Add", action: model.addHost)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(model.isChecking)
-            }
+                if let selected {
+                    Button("Pair") { pair(selected) }.disabled(reply.isEmpty || model.hostDraft.peer.isEmpty)
+                } else {
+                    Button(model.isChecking ? "Checking…" : "Add", action: model.addHost)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.hostDraft.peer.isEmpty || model.hostDraft.root.isEmpty)
+                }
+            }.disabled(busy || model.isChecking)
         }
         .scenePadding()
-        .frame(width: 520, height: 280)
-        .interactiveDismissDisabled(model.isChecking)
+        .frame(width: 550, height: 470)
+        .interactiveDismissDisabled(busy || model.isChecking)
+        .task(id: refresh) {
+            searching = true
+            discoveryError = nil
+            found = []
+            do {
+                let results = try await StargateDiscovery.discover()
+                guard !Task.isCancelled else { return }
+                found = results
+            } catch { discoveryError = error.localizedDescription }
+            searching = false
+        }
     }
 }
 #else
