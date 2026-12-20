@@ -685,7 +685,7 @@ private final class CommandInputTextView: NSTextView {
 @MainActor
 func portalTerminalInputSelfTest() -> Bool {
     CommandInputTextView.multilinePasteSelfTest()
-        && TerminalOutputProcessor.terminalResponsesAreImmediateSelfTest()
+        && TerminalOutputProcessor.terminalQueriesAreInvisibleSelfTest()
 }
 
 private final class ResizeMetricsTooltipView: NSView {
@@ -4115,8 +4115,7 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         ))
         assert(TerminalMouseEncoder.selfTest())
         assert(TerminalOutputProcessor.alternateScreenTranscriptSelfTest())
-        assert(TerminalOutputProcessor.terminalSizeProbeSelfTest())
-        assert(TerminalOutputProcessor.terminalResponsesAreImmediateSelfTest())
+        assert(TerminalOutputProcessor.terminalQueriesAreInvisibleSelfTest())
         assert(TerminalOutputProcessor.inputFeedbackPrioritySelfTest())
         assert(TerminalOutputProcessor.truncatedHistoryReplaySelfTest())
         assert(Ansi.terminalScreenScrollRegionSelfTest())
@@ -6465,6 +6464,20 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         }
     }
 
+    #if DEBUG
+    static func outputSessionForTesting(_ session: PtySession, ref: SessionRef) -> [AnyObject] {
+        let controller = TerminalViewController(restoresPersistedWindow: false)
+        let tab = TerminalTab(title: "Probe", delegate: controller, sessionRef: ref)
+        tab.session = session
+        controller.configureSession(for: tab)
+        tab.outputProcessor.onEvent = nil
+        session.onHistoryOutput = nil
+        session.onConnectionChange = nil
+        session.onExit = nil
+        return [controller, tab]
+    }
+    #endif
+
     private func configureSession(for tab: TerminalTab) {
         let configuredSessionRef = tab.sessionRef
         tab.outputProcessor.onEvent = { [weak self, weak tab] event in
@@ -6474,11 +6487,6 @@ final class TerminalViewController: NSViewController, NSTextViewDelegate {
         tab.session.onStreamFailure = { [weak self, weak tab] reason in
             guard let self, let tab else { return }
             self.setCommandBarStatusText("Rex stream unavailable. \(reason)", in: tab)
-        }
-        tab.outputProcessor.onTerminalResponse = { [weak tab] response in
-            // Rex answers cursor reports itself. Only supply unanswered OSC colors.
-            guard response.hasPrefix("\u{1b}]") else { return }
-            tab?.session.write(response, suppressEcho: true)
         }
         tab.session.onConnectionChange = { [weak self, weak tab] connected in
             guard let self, let tab else { return }

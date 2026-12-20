@@ -19,7 +19,6 @@ final class TerminalOutputProcessor {
     }
 
     var onEvent: ((Event) -> Void)?
-    var onTerminalResponse: ((String) -> Void)?
 
     private let queue = DispatchQueue(label: "dev.mxcl.portal.terminal.output-render", qos: .userInitiated)
     private let flushDelay: DispatchTimeInterval
@@ -27,11 +26,6 @@ final class TerminalOutputProcessor {
     private let terminalScreen = Ansi.TerminalScreen(rows: 30, cols: 100)
     private let styledRenderer = Ansi.StyledTextRenderer(rows: 30)
     private var pendingShellOutput = ""
-    // Queries must not wait behind transcript rendering: callers can stop reading replies.
-    private let terminalResponseLock = NSLock()
-    private var pendingTerminalQuery = ""
-    private var terminalQueryPosition = (1, 1)
-    private var terminalQuerySize = (30, 100)
     private var isShellOutputFlushScheduled = false
     private var isInputFeedbackPending = false
     private var markerParser = PortalMarkerParser()
@@ -53,10 +47,6 @@ final class TerminalOutputProcessor {
     }
 
     func resetForCommand(blockID: UUID, cwd: String, usesPagerScreenRendering: Bool) {
-        terminalResponseLock.withLock {
-            pendingTerminalQuery = ""
-            terminalQueryPosition = (1, 1)
-        }
         queue.async { [weak self] in
             guard let self else { return }
             self.pendingShellOutput.removeAll(keepingCapacity: true)
@@ -79,10 +69,6 @@ final class TerminalOutputProcessor {
     }
 
     func resetForReplay(fallbackCommand: String? = nil) {
-        terminalResponseLock.withLock {
-            pendingTerminalQuery = ""
-            terminalQueryPosition = (1, 1)
-        }
         queue.async { [weak self] in
             guard let self else { return }
             self.resetForReplayOnQueue()
@@ -91,10 +77,6 @@ final class TerminalOutputProcessor {
     }
 
     func replayShellOutput(_ text: String, completion: (() -> Void)? = nil) {
-        terminalResponseLock.withLock {
-            pendingTerminalQuery = ""
-            terminalQueryPosition = (1, 1)
-        }
         queue.async { [weak self] in
             guard let self else { return }
             self.isReplayingHistoryOutput = true
@@ -110,9 +92,8 @@ final class TerminalOutputProcessor {
     }
 
     func enqueueShellOutput(_ text: String) {
-        for response in terminalResponses(in: text) {
-            onTerminalResponse?(response)
-        }
+        // Only Rex owns the PTY. Replies sent over its input channel can arrive
+        // after the querying program exits and become the next shell command.
         queue.async { [weak self] in
             self?.enqueueShellOutputOnQueue(text)
         }
@@ -137,7 +118,6 @@ final class TerminalOutputProcessor {
     }
 
     func resize(rows: Int, cols: Int) {
-        terminalResponseLock.withLock { terminalQuerySize = (rows, cols) }
         queue.async { [weak self] in
             self?.terminalScreen.resize(rows: rows, cols: cols)
             self?.styledRenderer.resize(rows: rows)
@@ -379,33 +359,14 @@ final class TerminalOutputProcessor {
             && finalSnapshot(for: "\u{1B}[?1003h\u{1B}[?1006hmouse")?.usesSGRMouseMode == true
     }
 
-    static func terminalSizeProbeSelfTest() -> Bool {
-        TerminalOutputProcessor().terminalResponses(in: "\u{1B}[999;999f\u{1B}[6n")
-            .contains("\u{1B}[30;100R")
-    }
-
-    static func terminalResponsesAreImmediateSelfTest() -> Bool {
-        let processor = TerminalOutputProcessor(flushDelay: .seconds(1))
-        var responses: [String] = []
-        processor.onTerminalResponse = { responses.append($0) }
-        let unblockRenderer = DispatchSemaphore(value: 0)
-        processor.queue.async { unblockRenderer.wait() }
-        processor.enqueueShellOutput("\u{1B}]11;?")
-        processor.enqueueShellOutput("\u{7}\u{1B}[6n")
-        let liveResponsesAreImmediate = responses == [
-            "\u{1B}]11;rgb:0000/0000/0000\u{1B}\\",
-            "\u{1B}[1;1R",
-        ]
-        unblockRenderer.signal()
-        processor.queue.sync {}
-        // Repeated queries are distinct requests, even within one render batch.
-        processor.enqueueShellOutput("\u{1B}[6n\u{1B}[6n")
-        let repeatedQueriesAreAnswered = responses.count == 4
-        let replayProcessor = TerminalOutputProcessor()
-        replayProcessor.onTerminalResponse = { _ in responses.append("replay") }
-        replayProcessor.replayShellOutput("\u{1B}]11;?\u{7}\u{1B}[6n")
-        let replayIsSilent = replayProcessor.queue.sync { !responses.contains("replay") }
-        return liveResponsesAreImmediate && repeatedQueriesAreAnswered && replayIsSilent
+    static func terminalQueriesAreInvisibleSelfTest() -> Bool {
+        let processor = TerminalOutputProcessor()
+        var last: Snapshot?
+        let id = UUID()
+        for chunk in ["before\u{1B}]11;?", "\u{7}\u{1B}]10;?\u{1B}", "\\\u{1B}[6nafter"] {
+            processor.consumeVisible(chunk, blockID: id) { last = $0 }
+        }
+        return last?.plainText == "beforeafter"
     }
 
     static func inputFeedbackPrioritySelfTest() -> Bool {
@@ -447,38 +408,6 @@ final class TerminalOutputProcessor {
             self?.onEvent?(event)
         }
     }
-
-    private func terminalResponses(in text: String) -> [String] {
-        terminalResponseLock.withLock {
-            let queries = ["\u{1B}]10;?\u{7}", "\u{1B}]10;?\u{1B}\\",
-                           "\u{1B}]11;?\u{7}", "\u{1B}]11;?\u{1B}\\",
-                           "\u{1B}[6n", "\u{1B}[999;999f", "\u{1B}[999;999H"]
-            var responses: [String] = []
-            for scalar in text.unicodeScalars {
-                if pendingTerminalQuery.isEmpty && scalar.value != 0x1b { continue }
-                pendingTerminalQuery.unicodeScalars.append(scalar)
-                if queries.contains(pendingTerminalQuery) {
-                    switch pendingTerminalQuery {
-                    case "\u{1B}[999;999f", "\u{1B}[999;999H":
-                        terminalQueryPosition = terminalQuerySize
-                    case "\u{1B}[6n":
-                        responses.append("\u{1B}[\(terminalQueryPosition.0);\(terminalQueryPosition.1)R")
-                        terminalQueryPosition = (1, 1)
-                    default:
-                        let foreground = pendingTerminalQuery.hasPrefix("\u{1B}]10;")
-                        responses.append(foreground
-                            ? "\u{1B}]10;rgb:ffff/ffff/ffff\u{1B}\\"
-                            : "\u{1B}]11;rgb:0000/0000/0000\u{1B}\\")
-                    }
-                    pendingTerminalQuery = ""
-                } else if !queries.contains(where: { $0.hasPrefix(pendingTerminalQuery) }) {
-                    pendingTerminalQuery = scalar.value == 0x1b ? "\u{1B}" : ""
-                }
-            }
-            return responses
-        }
-    }
 }
-
 
 #endif

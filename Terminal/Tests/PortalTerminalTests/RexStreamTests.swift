@@ -112,6 +112,47 @@ struct RexStreamTests {
         }
     }
 
+    #if DEBUG
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["REX_PORTAL_INTEGRATION"] == "1"))
+    @MainActor func colorQueriesDoNotBecomeShellInput() async throws {
+        let app = try #require(ProcessInfo.processInfo.environment["REX_PORTAL_TEST_APP"])
+        let helper = URL(fileURLWithPath: app).appendingPathComponent("Contents/Helpers/portal-rex-stream")
+        let ref = SessionRef.local(UUID().uuidString)
+        let session = PtySession(sessionRef: ref, streamHelper: helper)
+        let owner = TerminalViewController.outputSessionForTesting(session, ref: ref)
+        defer {
+            withExtendedLifetime(owner) {}
+            session.stop()
+            try? RexBinding.load(ref.sessionID).close()
+        }
+        let log = Log()
+        let render = try #require(session.onOutput)
+        session.onOutput = { text in log.append(text); render(text) }
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            session.start(shellPath: "/bin/zsh", create: true, workingDirectory: URL(fileURLWithPath: "/tmp")) {
+                done.resume(with: $0)
+            }
+        }
+        session.writeEnvelope(PortalCommandEnvelope.shellBootstrapScript)
+        try await log.wait(for: "\u{1b}]133;R;\u{7}")
+        // The program has stopped reading when its output reaches the client.
+        session.writeCommand(#"stty echo; printf '\033]11;?\007\033]10;?\033\\'; sleep 0.6; stty -echo"#)
+        try await log.wait(for: "\u{1b}]133;D;0\u{7}")
+        #expect(log.value().contains("\u{1b}]11;?"))
+        session.writeCommand("printf 'clean-next-command\\n'")
+        try await log.wait(for: "clean-next-command")
+        try await log.wait(for: "\u{1b}]133;D;0\u{7}", count: 2)
+        for reply in ["]11;rgb:", "]10;rgb:"] {
+            let echoed = log.value().contains(reply)
+            #expect(!echoed, "Unexpected color reply in shell input \(reply)")
+        }
+    }
+    #endif
+
+    @Test func terminalQueriesAreInvisible() {
+        #expect(TerminalOutputProcessor.terminalQueriesAreInvisibleSelfTest())
+    }
+
     @Test func unknownBuildIsUnsupported() {
         #expect(!RexServer(rex_version: "1.0.1", api_revision: 31, commit: "different").supported)
         #expect(!RexServer(rex_version: "2", api_revision: 32, commit: "future").supported)
