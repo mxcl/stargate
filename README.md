@@ -4,6 +4,8 @@ Stargate is a macOS project browser with Git history, diffs, staging, peer sync,
 backups and a terminal for each checkout. [Rex](https://www.superlogical.com/rex)
 keeps shells running when you close a pane or quit Stargate.
 
+![Stargate](docs/portal-hub-screenshot.png)
+
 The peer sync engine exchanges Git objects and snapshots of refs. Each checkout
 keeps its own branches, index and working tree. Read [the sync contract](DESIGN.md)
 before enabling sync or configuring retention and cleanup.
